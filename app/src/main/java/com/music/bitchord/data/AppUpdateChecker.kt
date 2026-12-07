@@ -53,8 +53,7 @@ object AppUpdateChecker {
 
     private const val CACHE_SUBDIR = "updates"
 
-    private const val LATEST_RELEASE_URL =
-        "https://api.github.com/repos/kushagrasinghx/BitChord/releases/latest"
+    private val latestReleaseUrl = BuildConfig.UPDATE_LATEST_RELEASE_URL
 
     private val json = Json { ignoreUnknownKeys = true }
 
@@ -77,8 +76,11 @@ object AppUpdateChecker {
     private var downloadCancelled = false
 
     suspend fun check() = withContext(Dispatchers.IO) {
+        // Local builds and builds made outside the public fork have no update
+        // feed. In particular, never surface official BitChord releases here.
+        if (latestReleaseUrl.isBlank()) return@withContext
         runCatching {
-            val request = Request.Builder().url(LATEST_RELEASE_URL).build()
+            val request = Request.Builder().url(latestReleaseUrl).build()
             val body = Http.client.newCall(request).execute().use { response ->
                 if (!response.isSuccessful) null else response.body?.string()
             } ?: return@runCatching

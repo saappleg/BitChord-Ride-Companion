@@ -34,14 +34,14 @@ the same signing key. So the watch app takes the phone app's ids:
 
 | Watch build | Package | Pairs with |
 | --- | --- | --- |
-| `devDebug` | `com.dev.bitchord` | the phone's `devDebug` (debug key) |
-| `prodRelease` | `com.music.bitchord` | the phone's `prodRelease` (release key) |
+| `devDebug` | `com.ridecompanion.bitchord.dev` | the phone's `devDebug` (debug key) |
+| `prodRelease` | `com.ridecompanion.bitchord` | the phone's `prodRelease` (release key) |
 
 A watch build only finds a phone build of the same flavor **and** signed with
 the same key. Published phone APKs are signed in CI with the key from
 `secrets.KEYSTORE_BASE64`, which is not the keystore in a local checkout, so
 the prod watch APK for those phones has to come from CI too. `android.yml`
-uploads it as `bitchord-wear-prod-release-signed`.
+signs and uploads it as `bitchord-wear-prod-release`.
 
 ## Build and install
 

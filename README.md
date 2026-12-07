@@ -5,16 +5,14 @@
 
 <img src="Logo.png" alt="BitChord app icon" width="200" />
 
-# BitChord
+# BitChord for Ride Companion
 
-### Aesthetic YouTube Music Client
+### BitChord v1.10.1 fork with a passenger music bridge
 
 <br/>
 
-[![Latest release](https://img.shields.io/github/v/release/kushagrasinghx/BitChord?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/releases)
-[![License](https://img.shields.io/github/license/kushagrasinghx/BitChord?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/blob/main/LICENSE)
-[![Downloads](https://img.shields.io/github/downloads/kushagrasinghx/BitChord/total?style=for-the-badge&labelColor=0d1117)](https://github.com/kushagrasinghx/BitChord/releases)
-[![Listening now](https://api.bitchord.kushagrasingh.in/api/stats/live/badge.svg)](https://api.bitchord.kushagrasingh.in/api/stats/live)
+[![Ride Companion release](https://img.shields.io/github/v/release/saappleg/BitChord-Ride-Companion?style=for-the-badge&labelColor=0d1117)](https://github.com/saappleg/BitChord-Ride-Companion/releases)
+[![GPL-3.0 license](https://img.shields.io/github/license/saappleg/BitChord-Ride-Companion?style=for-the-badge&labelColor=0d1117)](https://github.com/saappleg/BitChord-Ride-Companion/blob/main/LICENSE)
 
 <br/>
 
@@ -29,6 +27,23 @@
 
 > [!IMPORTANT]
 > BitChord is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
+
+> [!NOTE]
+> This is a side-by-side GPL-3.0 fork of [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord), based on upstream v1.10.1. Its application ID is `com.ridecompanion.bitchord`, so it can be installed beside the official BitChord app without replacing its data. The exported Media3 library service authorizes only the exact Ride Companion package (`com.ridecompanion.app`) as an external passenger controller. It supports search, browsing returned search results, selecting a result, and standard playback controls; the passenger controller is not given the driver's Recents, Quick Picks, playlists, liked songs, downloads, local music, queue controls, or custom driver commands.
+
+This fork retains the upstream GPL-3.0 license and notices. When distributing a fork build, publish the corresponding source and preserve the license and notices as required by GPL-3.0. The [upstream README](https://github.com/kushagrasinghx/BitChord/blob/main/README.md) describes intended use as personal research, education, and fair use. This adaptation does not grant commercial-use rights or establish that public or rideshare playback complies with YouTube's [Terms of Service](https://www.youtube.com/t/terms); this integration is not commercially licensed. The tag workflow prepares signed Ride Companion APK assets named `Ride-Companion-BitChord-<tag>.apk` plus ABI splits when this repository is published and its release signing secrets are configured. In-app update checks use only `saappleg/BitChord-Ride-Companion`; they become usable after that repository is published and contains a signed release.
+
+#### Fork release notes · 1.10.2 (version code 44)
+
+- Adds the side-by-side Ride Companion package and passenger-only Media3 controller authorization.
+- Adds a search-only library root with result browsing, song selection, and standard playback controls; driver library folders and custom commands remain unavailable to the passenger controller.
+- Uses a fork-only release feed and `Ride-Companion-BitChord-` APK asset prefix. Updates require a signed release from this fork.
+
+#### Upstream updates
+
+The **Sync BitChord upstream** workflow checks upstream `main` once an hour and can also be started manually from GitHub Actions. When new commits are available, it merges them into this fork, advances the fork's version, runs the passenger-controller unit test and production debug build, then pushes the synced source and a release tag. It explicitly dispatches the signed APK release workflow for that tag, which updates the fork-only in-app update feed.
+
+If upstream edits conflict with this fork's integration, the sync stops without publishing a release. Resolve the conflict in the fork and run the workflow again. A conflict limited to the root version file is resolved in favor of the upstream build file, after which the workflow assigns the next fork version.
 
 ---
 
@@ -89,9 +104,7 @@
 
 <h1><a id="download"></a>Download</h1>
 
-<a href="https://github.com/kushagrasinghx/BitChord/releases" target="_blank" rel="noopener noreferrer"><img src="https://cdn.jsdelivr.net/gh/JMcrafter26/badges@main/src/assets/supported/android/cozy.svg" alt="Download for Android" height="55"/></a>
-
-Grab the latest signed APK from the [Releases](https://github.com/kushagrasinghx/BitChord/releases) page. Sideloading requires enabling "Install unknown apps" for whichever app you download it with.
+Ride Companion release APKs are not published yet. Do not install an upstream BitChord APK for this integration; it has a different application ID and cannot act as the compatible companion build. Tag releases from this fork will provide signed APKs after the repository and its signing secrets are set up.
 
 
 </div>
@@ -106,7 +119,7 @@ We welcome contributions to BitChord! Please review our [Contributing Guide](CON
 
 [**Contributing Guide**](CONTRIBUTING.md) · [**Code of Conduct**](CODE_OF_CONDUCT.md) · [**Maintainers**](MAINTAINERS.md) · [**Additional Docs**](ADDITIONAL.md)
 
-### Thanks to all contributors ❤
+### Thanks to the upstream BitChord contributors ❤
 
 <a href="https://github.com/kushagrasinghx/BitChord/graphs/contributors">
   <img src="https://raw.githubusercontent.com/kushagrasinghx/BitChord/contributors/contributors.svg" />

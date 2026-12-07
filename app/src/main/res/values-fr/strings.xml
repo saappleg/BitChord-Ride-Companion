@@ -1084,6 +1084,10 @@
 
     <string name="auto_empty_liked_subtitle">Appuyez sur le cœur d\'une chanson pour l\'enregistrer ici</string>
 
+    <string name="ride_companion_search_title">Rechercher de la musique sur la tablette</string>
+
+    <string name="ride_companion_search_subtitle">Utilisez Ride Companion pour trouver et choisir de la musique</string>
+
     <string name="auto_empty_offline_title">Aucune chanson hors ligne</string>
 
     <string name="auto_empty_offline_subtitle">Téléchargez des chansons sur votre téléphone pour les écouter ici</string>

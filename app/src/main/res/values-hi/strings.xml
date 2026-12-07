@@ -1083,6 +1083,10 @@
 
     <string name="auto_empty_liked_subtitle">Tap the heart on a song to save it here</string>
 
+    <string name="ride_companion_search_title">टैबलेट पर संगीत खोजें</string>
+
+    <string name="ride_companion_search_subtitle">संगीत खोजने और चुनने के लिए Ride Companion का इस्तेमाल करें</string>
+
     <string name="auto_empty_offline_title">No offline songs</string>
 
     <string name="auto_empty_offline_subtitle">Download songs on your phone to listen here</string>

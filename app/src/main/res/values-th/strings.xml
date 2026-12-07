@@ -849,6 +849,10 @@
 
     <string name="auto_empty_liked_subtitle">Tap the heart on a song to save it here</string>
 
+    <string name="ride_companion_search_title">ค้นหาเพลงบนแท็บเล็ต</string>
+
+    <string name="ride_companion_search_subtitle">ใช้ Ride Companion เพื่อค้นหาและเลือกเพลง</string>
+
     <string name="auto_empty_offline_title">No offline songs</string>
 
     <string name="auto_empty_offline_subtitle">Download songs on your phone to listen here</string>

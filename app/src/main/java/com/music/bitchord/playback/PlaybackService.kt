@@ -339,6 +339,7 @@ class PlaybackService : MediaLibraryService() {
     private var sessionFacade: StableSessionPlayer? = null
     private val searchResults = ConcurrentHashMap<String, List<Song>>()
     private val searchBrowseResults = ConcurrentHashMap<String, List<BrowseItem>>()
+    private val searchBrowseSongs = ConcurrentHashMap<String, List<Song>>()
     private val songCache = ConcurrentHashMap<String, Song>()
 
     /**
@@ -9527,30 +9528,52 @@ class PlaybackService : MediaLibraryService() {
             ) {
                 return MediaSession.ConnectionResult.reject()
             }
-            val sessionCommands = MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
-                .buildUpon()
-                .add(favoriteCommand)
-                .add(boundedContextCommand)
-                .add(clearBoundedContextCommand)
-                .add(autoplayCommand)
-                .add(shuffleCommand)
-                .add(startStationCommand)
-                .add(revertToOriginalCommand)
-                .add(swapToVersionCommand)
-                .add(beginRadioQueueCommand)
-                .add(commitRadioQueueCommand)
-                .add(upgradeQualityCommand)
-                .add(swapVersionCommand)
-                .add(queueDragCommand)
-                .add(queueMoveToUserCommand)
-                .add(queueReplayHistoryCommand)
-                .add(queueRemoveUndoCommand)
-                .add(queueRemoveEntriesUndoCommand)
-                .add(queueClearUndoCommand)
-                .add(queueUndoCommand)
-                .build()
+            val isRideCompanion = controller.packageName == RIDE_COMPANION_PACKAGE
+            val sessionCommands = if (isRideCompanion) {
+                // The passenger tablet needs library search and the standard
+                // media-session connection only. Driver-only queue, favorite,
+                // version, radio and playback-mode commands stay private.
+                MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_SESSION_AND_LIBRARY_COMMANDS
+            } else {
+                MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
+                    .buildUpon()
+                    .add(favoriteCommand)
+                    .add(boundedContextCommand)
+                    .add(clearBoundedContextCommand)
+                    .add(autoplayCommand)
+                    .add(shuffleCommand)
+                    .add(startStationCommand)
+                    .add(revertToOriginalCommand)
+                    .add(swapToVersionCommand)
+                    .add(beginRadioQueueCommand)
+                    .add(commitRadioQueueCommand)
+                    .add(upgradeQualityCommand)
+                    .add(swapVersionCommand)
+                    .add(queueDragCommand)
+                    .add(queueMoveToUserCommand)
+                    .add(queueReplayHistoryCommand)
+                    .add(queueRemoveUndoCommand)
+                    .add(queueRemoveEntriesUndoCommand)
+                    .add(queueClearUndoCommand)
+                    .add(queueUndoCommand)
+                    .build()
+            }
+            val playerCommands = if (isRideCompanion) {
+                Player.Commands.Builder()
+                    .add(Player.COMMAND_PLAY_PAUSE)
+                    .add(Player.COMMAND_PREPARE)
+                    .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                    .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
+                    .add(Player.COMMAND_GET_METADATA)
+                    .add(Player.COMMAND_SET_MEDIA_ITEM)
+                    .build()
+            } else {
+                MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS
+            }
             return MediaSession.ConnectionResult.AcceptedResultBuilder(session)
-                .setAvailablePlayerCommands(MediaSession.ConnectionResult.DEFAULT_PLAYER_COMMANDS)
+                .setAvailablePlayerCommands(playerCommands)
                 .setAvailableSessionCommands(sessionCommands)
                 .build()
         }
@@ -9675,7 +9698,12 @@ class PlaybackService : MediaLibraryService() {
                 params?.extras?.getBoolean("android.service.media.extra.RECENT") == true ||
                 params?.extras?.getBoolean("androidx.media.MediaBrowserCompat.EXTRA_RECENT") == true
 
-            val rootId = if (isRecent) MEDIA_RECENTS_ID else MEDIA_ROOT_ID
+            val isRideCompanion = browser.packageName == RIDE_COMPANION_PACKAGE
+            val rootId = when {
+                isRideCompanion -> MEDIA_RIDE_COMPANION_ID
+                isRecent -> MEDIA_RECENTS_ID
+                else -> MEDIA_ROOT_ID
+            }
             val rootExtras = buildContentStyleBundle(
                 CONTENT_STYLE_GRID_ITEM_HINT_VALUE,
                 CONTENT_STYLE_LIST_ITEM_HINT_VALUE,
@@ -9695,10 +9723,12 @@ class PlaybackService : MediaLibraryService() {
             val rootParams = LibraryParams.Builder()
                 .setExtras(rootExtras)
                 .build()
-            scope.launch(Dispatchers.IO) {
-                try {
-                    cachedHomeFeed()
-                } catch (_: Exception) {}
+            if (!isRideCompanion) {
+                scope.launch(Dispatchers.IO) {
+                    try {
+                        cachedHomeFeed()
+                    } catch (_: Exception) {}
+                }
             }
 
             return Futures.immediateFuture(LibraryResult.ofItem(rootItem, rootParams))
@@ -9712,8 +9742,25 @@ class PlaybackService : MediaLibraryService() {
             pageSize: Int,
             params: LibraryParams?,
         ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future(Dispatchers.IO) {
-            val isGridFolder = parentId == MEDIA_ROOT_ID || parentId == MEDIA_PLAYLISTS_ID
+            val isRideCompanion = browser.packageName == RIDE_COMPANION_PACKAGE
+            val isRideCompanionSearchBrowse = isRideCompanion &&
+                parentId.startsWith("browse:") &&
+                isSearchBrowseResult(parentId.removePrefix("browse:"))
+            if (isRideCompanion && parentId != MEDIA_RIDE_COMPANION_ID && !isRideCompanionSearchBrowse) {
+                return@future LibraryResult.ofItemList(ImmutableList.of(), params)
+            }
+            val isGridFolder = parentId == MEDIA_ROOT_ID ||
+                parentId == MEDIA_RIDE_COMPANION_ID ||
+                parentId == MEDIA_PLAYLISTS_ID ||
+                isRideCompanionSearchBrowse
             val items: List<MediaItem> = when (parentId) {
+                MEDIA_RIDE_COMPANION_ID -> listOf(
+                    createInfoItem(
+                        RIDE_COMPANION_SEARCH_INFO_ID,
+                        getString(R.string.ride_companion_search_title),
+                        getString(R.string.ride_companion_search_subtitle),
+                    ),
+                )
                 MEDIA_ROOT_ID -> listOf(
                     createFolderItem(MEDIA_QUICK_PICKS_ID, getString(R.string.auto_quick_picks), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS),
                     createFolderItem(MEDIA_RECENTS_ID, getString(R.string.auto_recents), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS),
@@ -9868,12 +9915,24 @@ class PlaybackService : MediaLibraryService() {
                             }
                             if (songPage == null) emptyList() else {
                                 songPage.songs.forEach { songCache[it.videoId] = it }
-                                val source = QueueSource(
-                                    songPage.header?.title ?: getString(R.string.playlists),
-                                    PlaybackSourceType.BROWSE,
-                                    browseId,
-                                )
-                                autoBrowseItems(songPage.songs, source, songPage.continuation, cookie)
+                                if (isRideCompanionSearchBrowse) {
+                                    while (searchBrowseSongs.size >= MAX_AUTO_SEARCH_CACHE_ENTRIES) {
+                                        searchBrowseSongs.keys.firstOrNull()?.let(searchBrowseSongs::remove) ?: break
+                                    }
+                                    searchBrowseSongs[browseId] = songPage.songs
+                                    // The passenger can play only songs from a
+                                    // search-returned folder. Do not expose the
+                                    // shared auto-browse tokens used for the
+                                    // driver's history and personalized folders.
+                                    songPage.songs.map { it.toMediaItem() }
+                                } else {
+                                    val source = QueueSource(
+                                        songPage.header?.title ?: getString(R.string.playlists),
+                                        PlaybackSourceType.BROWSE,
+                                        browseId,
+                                    )
+                                    autoBrowseItems(songPage.songs, source, songPage.continuation, cookie)
+                                }
                             }
                         }
                         else -> {
@@ -9901,6 +9960,16 @@ class PlaybackService : MediaLibraryService() {
             browser: MediaSession.ControllerInfo,
             mediaId: String,
         ): ListenableFuture<LibraryResult<MediaItem>> = scope.future(Dispatchers.IO) {
+            if (browser.packageName == RIDE_COMPANION_PACKAGE && !isRideCompanionItemAllowed(mediaId)) {
+                return@future LibraryResult.ofItem(
+                    createInfoItem(
+                        "msg:ride_companion_unavailable",
+                        getString(R.string.auto_unavailable_title),
+                        getString(R.string.auto_unavailable_subtitle),
+                    ),
+                    null,
+                )
+            }
             if (mediaId.startsWith("auto-browse:")) {
                 val selection = runCatching { autoBrowseSelection(mediaId) }.getOrNull()
                 if (selection != null) {
@@ -9921,6 +9990,22 @@ class PlaybackService : MediaLibraryService() {
                             .setFolderType(MediaMetadata.FOLDER_TYPE_MIXED)
                             .build(),
                     ).build()
+                MEDIA_RIDE_COMPANION_ID -> MediaItem.Builder()
+                    .setMediaId(MEDIA_RIDE_COMPANION_ID)
+                    .setMediaMetadata(
+                        MediaMetadata.Builder()
+                            .setTitle(getString(R.string.app_name))
+                            .setIsBrowsable(true)
+                            .setIsPlayable(false)
+                            .setFolderType(MediaMetadata.FOLDER_TYPE_MIXED)
+                            .setExtras(buildContentStyleBundle(CONTENT_STYLE_GRID_ITEM_HINT_VALUE, CONTENT_STYLE_LIST_ITEM_HINT_VALUE))
+                            .build(),
+                    ).build()
+                RIDE_COMPANION_SEARCH_INFO_ID -> createInfoItem(
+                    RIDE_COMPANION_SEARCH_INFO_ID,
+                    getString(R.string.ride_companion_search_title),
+                    getString(R.string.ride_companion_search_subtitle),
+                )
                 MEDIA_RECENTS_ID -> createFolderItem(MEDIA_RECENTS_ID, getString(R.string.auto_recents), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
                 MEDIA_QUICK_PICKS_ID -> createFolderItem(MEDIA_QUICK_PICKS_ID, getString(R.string.auto_quick_picks), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS)
                 MEDIA_PLAYLISTS_ID -> createFolderItem(MEDIA_PLAYLISTS_ID, getString(R.string.playlists), folderType = MediaMetadata.FOLDER_TYPE_PLAYLISTS, isGrid = true)
@@ -9963,6 +10048,15 @@ class PlaybackService : MediaLibraryService() {
             mediaSession: MediaSession,
             controller: MediaSession.ControllerInfo,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future(Dispatchers.IO) {
+            if (controller.packageName == RIDE_COMPANION_PACKAGE) {
+                // Do not reveal the driver's active queue, downloads or local
+                // music as a fallback when the passenger asks to resume.
+                return@future MediaSession.MediaItemsWithStartPosition(
+                    ImmutableList.of(),
+                    0,
+                    0L,
+                )
+            }
             // 1. If player currently holds items in its queue, resume from it
             val activePlayer = player
             if (activePlayer != null && activePlayer.mediaItemCount > 0) {
@@ -10073,6 +10167,11 @@ class PlaybackService : MediaLibraryService() {
             startIndex: Int,
             startPositionMs: Long,
         ): ListenableFuture<MediaSession.MediaItemsWithStartPosition> = scope.future(Dispatchers.IO) {
+            if (controller.packageName == RIDE_COMPANION_PACKAGE) {
+                require(mediaItems.isNotEmpty() && mediaItems.all(::isRideCompanionSelectionAllowed)) {
+                    "Select a song or browse result returned by search"
+                }
+            }
             val selected = (if (startIndex in mediaItems.indices) mediaItems[startIndex] else null)
                 ?: mediaItems.singleOrNull()
                 ?: mediaItems.firstOrNull { it.mediaId.startsWith("auto-browse:") }
@@ -10140,7 +10239,33 @@ class PlaybackService : MediaLibraryService() {
             controller: MediaSession.ControllerInfo,
             mediaItems: List<MediaItem>,
         ): ListenableFuture<List<MediaItem>> = scope.future(Dispatchers.IO) {
+            if (controller.packageName == RIDE_COMPANION_PACKAGE) {
+                require(mediaItems.all(::isRideCompanionSelectionAllowed)) {
+                    "Select songs or browse results returned by search"
+                }
+            }
             resolveMediaItems(mediaItems)
+        }
+
+        private fun isSearchBrowseResult(browseId: String): Boolean =
+            searchBrowseResults.values.any { results -> results.any { it.browseId == browseId } }
+
+        private fun isSearchSongResult(mediaId: String): Boolean =
+            searchResults.values.any { songs -> songs.any { it.videoId == mediaId } } ||
+                searchBrowseResults.values.any { results ->
+                    results.any { browse -> searchBrowseSongs[browse.browseId]?.any { it.videoId == mediaId } == true }
+                }
+
+        private fun isRideCompanionItemAllowed(mediaId: String): Boolean = when {
+            mediaId == MEDIA_RIDE_COMPANION_ID || mediaId == RIDE_COMPANION_SEARCH_INFO_ID -> true
+            mediaId.startsWith("browse:") -> isSearchBrowseResult(mediaId.removePrefix("browse:"))
+            else -> isSearchSongResult(mediaId)
+        }
+
+        private fun isRideCompanionSelectionAllowed(item: MediaItem): Boolean = when {
+            item.mediaId.startsWith("browse:") -> isSearchBrowseResult(item.mediaId.removePrefix("browse:"))
+            isSearchSongResult(item.mediaId) -> true
+            else -> false
         }
 
         private fun autoBrowseSelection(mediaId: String): Pair<AutoBrowseContext, Int> {
@@ -10513,6 +10638,8 @@ class PlaybackService : MediaLibraryService() {
 
     private companion object {
         const val MEDIA_ROOT_ID = "root"
+        const val MEDIA_RIDE_COMPANION_ID = "ride_companion"
+        const val RIDE_COMPANION_SEARCH_INFO_ID = "ride_companion_search"
         const val MEDIA_RECENTS_ID = "recents"
         const val MEDIA_QUICK_PICKS_ID = "quick_picks"
         const val MEDIA_PLAYLISTS_ID = "playlists"
@@ -10978,10 +11105,12 @@ private val TRUSTED_CONTROLLER_PACKAGES = setOf(
     "com.google.android.wearable.app",
 )
 
+private const val RIDE_COMPANION_PACKAGE = "com.ridecompanion.app"
+
 /**
- * Only this app, its system media surfaces, and the automotive/assistant
- * controllers may connect. A random installed app must not be able to browse
- * the library or send transport/custom commands.
+ * Only this app, Ride Companion, its system media surfaces, and the
+ * automotive/assistant controllers may connect. A random installed app must
+ * not be able to browse the library or send transport/custom commands.
  */
 internal fun isControllerAllowed(
     packageName: String,
@@ -10990,6 +11119,7 @@ internal fun isControllerAllowed(
     automotive: Boolean,
     autoCompanion: Boolean,
 ): Boolean = packageName == ownPackage ||
+    packageName == RIDE_COMPANION_PACKAGE ||
     trusted ||
     automotive ||
     autoCompanion ||

@@ -1062,6 +1062,10 @@
 
     <string name="auto_empty_liked_subtitle">Tap the heart on a song to save it here</string>
 
+    <string name="ride_companion_search_title">Cari musik di tablet</string>
+
+    <string name="ride_companion_search_subtitle">Gunakan Ride Companion untuk menemukan dan memilih musik</string>
+
     <string name="auto_empty_offline_title">No offline songs</string>
 
     <string name="auto_empty_offline_subtitle">Download songs on your phone to listen here</string>

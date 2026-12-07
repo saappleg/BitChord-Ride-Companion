@@ -65,6 +65,11 @@ val addonAuthServer: String = (
         ?: "https://bitchord-auth.kushagrasingh.in"
     ).trim().trimEnd('/')
 
+// This fork's updater reads only its own public releases, never upstream
+// BitChord's releases. The feed will return 404 until the fork repo is created.
+val updateLatestReleaseUrl =
+    "https://api.github.com/repos/saappleg/BitChord-Ride-Companion/releases/latest"
+
 // See the root build.gradle.kts: one version for the phone and its watch app.
 val betaSuffix = rootProject.extra["bitchordBetaSuffix"] as String
 
@@ -82,7 +87,7 @@ android {
     }
 
     defaultConfig {
-        applicationId = "com.music.bitchord"
+        applicationId = "com.ridecompanion.bitchord"
         // 26 keeps reach wide; real-time blur (RenderEffect) kicks in on API 31+,
         // Haze falls back to a translucent scrim below that.
         minSdk = 26
@@ -105,10 +110,13 @@ android {
             "ADDON_AUTH_URL",
             "\"${addonAuthServer.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
         )
-        // Which release assets are this app's: the phone and TV APKs ship in
-        // the same GitHub release, told apart by file name. See
-        // AppUpdateChecker.apkAssetUrl.
-        buildConfigField("String", "UPDATE_APK_PREFIX", "\"BitChord-\"")
+        // Keep the fork's update feed separate from official BitChord assets.
+        buildConfigField(
+            "String",
+            "UPDATE_LATEST_RELEASE_URL",
+            "\"${updateLatestReleaseUrl.replace("\\", "\\\\").replace("\"", "\\\"")}\"",
+        )
+        buildConfigField("String", "UPDATE_APK_PREFIX", "\"Ride-Companion-BitChord-\"")
     }
 
     splits {
@@ -140,12 +148,12 @@ android {
     productFlavors {
         create("dev") {
             dimension = "env"
-            applicationId = "com.dev.bitchord"
-            resValue("string", "app_name", "BitChord Dev")
+            applicationId = "com.ridecompanion.bitchord.dev"
+            resValue("string", "app_name", "BitChord Ride Dev")
         }
         create("prod") {
             dimension = "env"
-            // Matches defaultConfig — this is the package already shipped/installed.
+            // The fork installs alongside upstream BitChord under its own ID.
         }
     }
 

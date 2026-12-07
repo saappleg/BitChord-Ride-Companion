@@ -3,63 +3,268 @@ name: Android Release APK
 on:
   push:
     branches: [main]
+    tags: ["v*"]
   workflow_dispatch:
+
+permissions:
+  contents: read
 
 jobs:
   build-prod-release:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
 
     steps:
-    - name: Checkout Repository
-      uses: actions/checkout@v4
+      - name: Check out Repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
-    - name: Set up JDK 17
-      uses: actions/setup-java@v4
-      with:
-        java-version: '17'
-        distribution: 'temurin'
-        cache: gradle
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: temurin
+          cache: gradle
 
-    - name: Setup Secrets (Keystore & local.properties)
-      run: |
-        echo "LASTFM_API_KEY=${{ secrets.LASTFM_API_KEY }}" > local.properties
-        echo "LASTFM_SECRET=${{ secrets.LASTFM_SECRET }}" >> local.properties
-        echo "LISTEN_TOGETHER_SERVER=${{ secrets.LISTEN_TOGETHER_SERVER }}" >> local.properties
+      - name: Build Prod APKs without signing secrets
+        run: ./gradlew assembleProdRelease
 
-        echo "${{ secrets.KEYSTORE_BASE64 }}" | base64 -d > bitchord-release.jks
-        {
-          echo "storeFile=bitchord-release.jks"
-          echo "storePassword=${{ secrets.KEYSTORE_PASSWORD }}"
-          echo "keyAlias=${{ secrets.KEY_ALIAS }}"
-          echo "keyPassword=${{ secrets.KEY_PASSWORD }}"
-        } > keystore.properties
+      - name: Upload phone APKs before signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: phone-apks-unsigned
+          path: app/build/outputs/apk/prod/release/*.apk
+          if-no-files-found: error
 
-    - name: Grant execute permission for gradlew
-      run: chmod +x gradlew
+      - name: Upload Wear OS APKs before signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: wear-apks-unsigned
+          path: wearos/build/outputs/apk/prod/release/*.apk
+          if-no-files-found: error
 
-    - name: Build Signed Prod Release APK
-      run: ./gradlew assembleProdRelease
+      - name: Upload Android TV APKs before signing
+        uses: actions/upload-artifact@v4
+        with:
+          name: tv-apks-raw
+          path: tv/build/outputs/apk/prod/release/*.apk
+          if-no-files-found: error
 
-    - name: Upload APK Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: bitchord-prod-release-signed
-        path: app/build/outputs/apk/prod/release/*.apk
+  sign-and-publish:
+    needs: build-prod-release
+    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
 
-    # Built by the same assembleProdRelease, with the same key. The watch app
-    # only pairs with a phone app signed by the same key, so a prod watch APK
-    # for these phone builds can only come from here, never a local build.
-    - name: Upload Wear OS APK Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: bitchord-wear-prod-release-signed
-        path: wearos/build/outputs/apk/prod/release/*.apk
+    steps:
+      - name: Download phone APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: phone-apks-unsigned
+          path: signing-input/phone
 
-    # The same assembleProdRelease builds the TV app too, with the same key, so
-    # release TV APKs come from this run instead of a local machine.
-    - name: Upload Android TV APK Artifact
-      uses: actions/upload-artifact@v4
-      with:
-        name: bitchord-tv-prod-release-signed
-        path: tv/build/outputs/apk/prod/release/*.apk
-        if-no-files-found: error
+      - name: Download Wear OS APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: wear-apks-unsigned
+          path: signing-input/wear
+
+      - name: Download Android TV APKs
+        uses: actions/download-artifact@v4
+        with:
+          name: tv-apks-raw
+          path: signing-input/tv
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install APK signing tools
+        run: sdkmanager "build-tools;36.0.0"
+
+      - name: Prepare the release signer
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          for value in "$KEYSTORE_BASE64" "$KEYSTORE_PASSWORD" "$KEY_ALIAS" "$KEY_PASSWORD"; do
+            if [ -z "$value" ]; then
+              echo "::error::Release signing secrets are not configured."
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/ride-companion-bitchord-release.jks"
+          printf '%s' "$KEYSTORE_PASSWORD" > "$RUNNER_TEMP/ride-companion-bitchord-store-password"
+          printf '%s' "$KEY_PASSWORD" > "$RUNNER_TEMP/ride-companion-bitchord-key-password"
+          echo "RELEASE_KEYSTORE=$RUNNER_TEMP/ride-companion-bitchord-release.jks" >> "$GITHUB_ENV"
+          echo "RELEASE_STORE_PASSWORD_FILE=$RUNNER_TEMP/ride-companion-bitchord-store-password" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_PASSWORD_FILE=$RUNNER_TEMP/ride-companion-bitchord-key-password" >> "$GITHUB_ENV"
+          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+
+      - name: Sign release APKs outside the source build
+        run: |
+          set -euo pipefail
+          tools="$ANDROID_HOME/build-tools/36.0.0"
+          mkdir -p signed/phone signed/wear signed/tv staging/phone staging/tv
+
+          watch_input="$(find signing-input/wear -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)"
+          if [ -z "$watch_input" ]; then
+            echo "::error::The Wear OS APK was not produced."
+            exit 1
+          fi
+          "$tools/zipalign" -f -p 4 "$watch_input" staging/wear-aligned.apk
+          "$tools/apksigner" sign \
+            --ks "$RELEASE_KEYSTORE" \
+            --ks-key-alias "$RELEASE_KEY_ALIAS" \
+            --ks-pass "file:$RELEASE_STORE_PASSWORD_FILE" \
+            --key-pass "file:$RELEASE_KEY_PASSWORD_FILE" \
+            --out signed/wear/BitChordWear.apk \
+            staging/wear-aligned.apk
+          "$tools/apksigner" verify --verbose --print-certs signed/wear/BitChordWear.apk
+
+          python3 - <<'PY'
+          from hashlib import sha256
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          def signature_file(name):
+              upper = name.upper()
+              if not upper.startswith("META-INF/"):
+                  return False
+              leaf = upper.rsplit("/", 1)[-1]
+              return leaf == "MANIFEST.MF" or leaf.endswith((".SF", ".RSA", ".DSA", ".EC"))
+
+          watch_apk = Path("signed/wear/BitChordWear.apk").read_bytes()
+          watch_hash = sha256(watch_apk).hexdigest()
+          Path("staging/phone").mkdir(parents=True, exist_ok=True)
+          Path("staging/tv").mkdir(parents=True, exist_ok=True)
+          phone_inputs = sorted(Path("signing-input/phone").glob("*.apk"))
+          tv_inputs = sorted(Path("signing-input/tv").glob("*.apk"))
+          if not phone_inputs or not tv_inputs:
+              raise SystemExit("Phone or Android TV APK outputs are missing.")
+
+          found_embedded_watch = False
+          for source in phone_inputs:
+              target = Path("staging/phone") / source.name
+              replaced_apk = False
+              replaced_hash = False
+              with ZipFile(source, "r") as original, ZipFile(target, "w", ZIP_DEFLATED) as rebuilt:
+                  for info in original.infolist():
+                      if signature_file(info.filename):
+                          continue
+                      data = original.read(info.filename)
+                      leaf = info.filename.rsplit("/", 1)[-1]
+                      if leaf == "BitChordWear.apk":
+                          data = watch_apk
+                          replaced_apk = True
+                          found_embedded_watch = True
+                      elif leaf == "BitChordWear.sha256":
+                          data = watch_hash.encode("ascii")
+                          replaced_hash = True
+                      rebuilt.writestr(info, data)
+              if replaced_apk and not replaced_hash:
+                  raise SystemExit(f"{source.name} has the watch APK but no checksum asset.")
+              if "universal" in source.name.lower() and not replaced_apk:
+                  raise SystemExit(f"{source.name} is missing the bundled Wear OS APK.")
+
+          if not found_embedded_watch:
+              raise SystemExit("No phone APK contained the bundled Wear OS app.")
+
+          for source in tv_inputs:
+              target = Path("staging/tv") / source.name
+              with ZipFile(source, "r") as original, ZipFile(target, "w", ZIP_DEFLATED) as rebuilt:
+                  for info in original.infolist():
+                      if not signature_file(info.filename):
+                          rebuilt.writestr(info, original.read(info.filename))
+          PY
+
+          sign_directory() {
+            input_dir="$1"
+            output_dir="$2"
+            for input in "$input_dir"/*.apk; do
+              [ -f "$input" ] || continue
+              name="$(basename "$input" .apk)"
+              name="${name%-unsigned}"
+              aligned="staging/$name-aligned.apk"
+              output="$output_dir/$name.apk"
+              "$tools/zipalign" -f -p 4 "$input" "$aligned"
+              "$tools/apksigner" sign \
+                --ks "$RELEASE_KEYSTORE" \
+                --ks-key-alias "$RELEASE_KEY_ALIAS" \
+                --ks-pass "file:$RELEASE_STORE_PASSWORD_FILE" \
+                --key-pass "file:$RELEASE_KEY_PASSWORD_FILE" \
+                --out "$output" \
+                "$aligned"
+              "$tools/apksigner" verify --verbose --print-certs "$output"
+            done
+          }
+
+          sign_directory staging/phone signed/phone
+          sign_directory staging/tv signed/tv
+
+          if ! find signed/phone -maxdepth 1 -type f -name '*.apk' | grep -q .; then
+            echo "::error::No signed phone APKs were produced."
+            exit 1
+          fi
+
+      - name: Upload signed phone APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitchord-prod-release
+          path: signed/phone/*.apk
+          if-no-files-found: error
+
+      - name: Upload signed Wear OS APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitchord-wear-prod-release
+          path: signed/wear/*.apk
+          if-no-files-found: error
+
+      - name: Upload signed Android TV APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: bitchord-tv-prod-release
+          path: signed/tv/*.apk
+          if-no-files-found: error
+
+      - name: Prepare Ride Companion release assets
+        if: startsWith(github.ref, 'refs/tags/')
+        run: |
+          python3 - <<'PY'
+          import os
+          import shutil
+          from pathlib import Path
+
+          output = Path("signed/phone")
+          apks = sorted(output.glob("*.apk"))
+          universal = next((apk for apk in apks if "universal" in apk.name.lower()), None)
+          if universal is None:
+              raise SystemExit(f"No universal signed APK found in {output}")
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          assets = Path("release-assets")
+          assets.mkdir(exist_ok=True)
+          prefix = f"Ride-Companion-BitChord-{tag}"
+          shutil.copy2(universal, assets / f"{prefix}.apk")
+
+          for abi in ("armeabi-v7a", "arm64-v8a", "x86_64"):
+              split = next((apk for apk in apks if abi in apk.name.lower()), None)
+              if split is not None:
+                  shutil.copy2(split, assets / f"{prefix}_{abi}.apk")
+          PY
+
+      - name: Publish tagged Ride Companion release
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >-
+          gh release create "$GITHUB_REF_NAME" release-assets/*.apk
+          --title "BitChord for Ride Companion $GITHUB_REF_NAME"
+          --generate-notes

@@ -24,4 +24,10 @@ class MediaSessionAuthorizationTest {
     fun `an unknown third-party app is rejected`() {
         assertFalse(isControllerAllowed("com.example.malware", "com.music.bitchord", false, false, false))
     }
+
+    @Test
+    fun `only the Ride Companion package is allowed as an external browser`() {
+        assertTrue(isControllerAllowed("com.ridecompanion.app", "com.ridecompanion.bitchord", false, false, false))
+        assertFalse(isControllerAllowed("com.ridecompanion.app.debug", "com.ridecompanion.bitchord", false, false, false))
+    }
 }

@@ -832,6 +832,10 @@
 
     <string name="auto_empty_liked_subtitle">Tap the heart on a song to save it here</string>
 
+    <string name="ride_companion_search_title">Tìm nhạc trên máy tính bảng</string>
+
+    <string name="ride_companion_search_subtitle">Dùng Ride Companion để tìm và chọn nhạc</string>
+
     <string name="auto_empty_offline_title">No offline songs</string>
 
     <string name="auto_empty_offline_subtitle">Download songs on your phone to listen here</string>
