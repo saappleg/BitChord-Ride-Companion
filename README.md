@@ -43,7 +43,7 @@ This fork retains the upstream GPL-3.0 license and notices. The public releases 
 
 The **Sync BitChord upstream** workflow checks upstream `main` once an hour and can also be started manually from GitHub Actions. When new commits are available, it merges them into this fork, advances the fork's version, runs the passenger-controller unit test and production debug build, then pushes the synced source and a release tag. It dispatches the signed release workflow from the fork's `main` branch with that tag; the build job checks out the tag without signing secrets, and the isolated signer publishes the signed APKs and updates the fork-only in-app update feed. The fork keeps its own GitHub Actions workflows so upstream workflow changes cannot alter its signing process.
 
-If upstream edits conflict with this fork's integration, the sync stops without publishing a release. Resolve the conflict in the fork and run the workflow again. A conflict limited to the root version file is resolved in favor of the upstream build file, after which the workflow assigns the next fork version.
+If upstream source edits conflict with this fork's integration, the sync stops without publishing a release. Resolve the conflict in the fork and run the workflow again. Conflicts in the root version file are resolved in favor of upstream's build configuration before the workflow assigns the next fork version. The fork's CI workflows remain under fork control; upstream workflow additions or edits are excluded from the merge.
 
 ---
 
