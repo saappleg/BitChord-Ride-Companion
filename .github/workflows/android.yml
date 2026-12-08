@@ -257,5 +257,7 @@ jobs:
           RELEASE_TAG: ${{ inputs.release_tag }}
         run: >-
           gh release create "$RELEASE_TAG" release-assets/*.apk
+          --repo "$GITHUB_REPOSITORY"
+          --verify-tag
           --title "BitChord for Ride Companion $RELEASE_TAG"
           --generate-notes
