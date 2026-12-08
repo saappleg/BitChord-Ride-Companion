@@ -1,10 +1,12 @@
 name: Android Release APK
 
 on:
-  push:
-    branches: [main]
-    tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: Existing v-prefixed tag to build, sign, and publish
+        required: true
+        type: string
 
 permissions:
   contents: read
@@ -19,6 +21,7 @@ jobs:
       - name: Check out Repository
         uses: actions/checkout@v4
         with:
+          ref: ${{ inputs.release_tag }}
           persist-credentials: false
 
       - name: Set up JDK 17
@@ -28,8 +31,23 @@ jobs:
           distribution: temurin
           cache: gradle
 
-      - name: Build Prod APKs without signing secrets
-        run: ./gradlew assembleProdRelease
+      - name: Validate the release tag
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+(\.[0-9]+)+$ ]]; then
+            echo "::error::Release tag must look like v1.2.3."
+            exit 1
+          fi
+          git fetch --no-tags origin main
+          if ! git merge-base --is-ancestor HEAD origin/main; then
+            echo "::error::Release tag must point to a commit already merged into main."
+            exit 1
+          fi
+
+      - name: Build phone and Wear OS APKs without signing secrets
+        run: ./gradlew :app:assembleProdRelease
 
       - name: Upload phone APKs before signing
         uses: actions/upload-artifact@v4
@@ -45,16 +63,8 @@ jobs:
           path: wearos/build/outputs/apk/prod/release/*.apk
           if-no-files-found: error
 
-      - name: Upload Android TV APKs before signing
-        uses: actions/upload-artifact@v4
-        with:
-          name: tv-apks-raw
-          path: tv/build/outputs/apk/prod/release/*.apk
-          if-no-files-found: error
-
   sign-and-publish:
     needs: build-prod-release
-    if: github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -71,12 +81,6 @@ jobs:
         with:
           name: wear-apks-unsigned
           path: signing-input/wear
-
-      - name: Download Android TV APKs
-        uses: actions/download-artifact@v4
-        with:
-          name: tv-apks-raw
-          path: signing-input/tv
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
@@ -111,7 +115,7 @@ jobs:
         run: |
           set -euo pipefail
           tools="$ANDROID_HOME/build-tools/36.0.0"
-          mkdir -p signed/phone signed/wear signed/tv staging/phone staging/tv
+          mkdir -p signed/phone signed/wear staging/phone
 
           watch_input="$(find signing-input/wear -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)"
           if [ -z "$watch_input" ]; then
@@ -143,11 +147,9 @@ jobs:
           watch_apk = Path("signed/wear/BitChordWear.apk").read_bytes()
           watch_hash = sha256(watch_apk).hexdigest()
           Path("staging/phone").mkdir(parents=True, exist_ok=True)
-          Path("staging/tv").mkdir(parents=True, exist_ok=True)
           phone_inputs = sorted(Path("signing-input/phone").glob("*.apk"))
-          tv_inputs = sorted(Path("signing-input/tv").glob("*.apk"))
-          if not phone_inputs or not tv_inputs:
-              raise SystemExit("Phone or Android TV APK outputs are missing.")
+          if not phone_inputs:
+              raise SystemExit("Phone APK outputs are missing.")
 
           found_embedded_watch = False
           for source in phone_inputs:
@@ -176,12 +178,6 @@ jobs:
           if not found_embedded_watch:
               raise SystemExit("No phone APK contained the bundled Wear OS app.")
 
-          for source in tv_inputs:
-              target = Path("staging/tv") / source.name
-              with ZipFile(source, "r") as original, ZipFile(target, "w", ZIP_DEFLATED) as rebuilt:
-                  for info in original.infolist():
-                      if not signature_file(info.filename):
-                          rebuilt.writestr(info, original.read(info.filename))
           PY
 
           sign_directory() {
@@ -206,7 +202,6 @@ jobs:
           }
 
           sign_directory staging/phone signed/phone
-          sign_directory staging/tv signed/tv
 
           if ! find signed/phone -maxdepth 1 -type f -name '*.apk' | grep -q .; then
             echo "::error::No signed phone APKs were produced."
@@ -227,15 +222,7 @@ jobs:
           path: signed/wear/*.apk
           if-no-files-found: error
 
-      - name: Upload signed Android TV APKs
-        uses: actions/upload-artifact@v4
-        with:
-          name: bitchord-tv-prod-release
-          path: signed/tv/*.apk
-          if-no-files-found: error
-
       - name: Prepare Ride Companion release assets
-        if: startsWith(github.ref, 'refs/tags/')
         run: |
           python3 - <<'PY'
           import os
@@ -248,7 +235,7 @@ jobs:
           if universal is None:
               raise SystemExit(f"No universal signed APK found in {output}")
 
-          tag = os.environ["GITHUB_REF_NAME"]
+          tag = os.environ["RELEASE_TAG"]
           assets = Path("release-assets")
           assets.mkdir(exist_ok=True)
           prefix = f"Ride-Companion-BitChord-{tag}"
@@ -259,12 +246,14 @@ jobs:
               if split is not None:
                   shutil.copy2(split, assets / f"{prefix}_{abi}.apk")
           PY
+        env:
+          RELEASE_TAG: ${{ inputs.release_tag }}
 
       - name: Publish tagged Ride Companion release
-        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.release_tag }}
         run: >-
-          gh release create "$GITHUB_REF_NAME" release-assets/*.apk
-          --title "BitChord for Ride Companion $GITHUB_REF_NAME"
+          gh release create "$RELEASE_TAG" release-assets/*.apk
+          --title "BitChord for Ride Companion $RELEASE_TAG"
           --generate-notes

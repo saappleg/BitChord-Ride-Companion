@@ -7,7 +7,7 @@
 
 # BitChord for Ride Companion
 
-### BitChord v1.10.1 fork with a passenger music bridge
+### Ride Companion music bridge · BitChord 1.10.2
 
 <br/>
 
@@ -29,9 +29,9 @@
 > BitChord is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
 
 > [!NOTE]
-> This is a side-by-side GPL-3.0 fork of [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord), based on upstream v1.10.1. Its application ID is `com.ridecompanion.bitchord`, so it can be installed beside the official BitChord app without replacing its data. The exported Media3 library service authorizes only the exact Ride Companion package (`com.ridecompanion.app`) as an external passenger controller. It supports search, browsing returned search results, selecting a result, and standard playback controls; the passenger controller is not given the driver's Recents, Quick Picks, playlists, liked songs, downloads, local music, queue controls, or custom driver commands.
+> This is a side-by-side GPL-3.0 fork of [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord), synchronized with upstream `main`. Its application ID is `com.ridecompanion.bitchord`, so it installs beside the official BitChord app without replacing its data. The exported Media3 library service authorizes only Ride Companion's exact package (`com.ridecompanion.app`) as an external passenger controller. The passenger app can search, browse returned search results, choose a track, and use standard playback controls. It cannot browse the driver's Recents, Quick Picks, saved playlists, liked songs, downloads, local music, or queue, and cannot send BitChord-specific driver commands.
 
-This fork retains the upstream GPL-3.0 license and notices. When distributing a fork build, publish the corresponding source and preserve the license and notices as required by GPL-3.0. The [upstream README](https://github.com/kushagrasinghx/BitChord/blob/main/README.md) describes intended use as personal research, education, and fair use. This adaptation does not grant commercial-use rights or establish that public or rideshare playback complies with YouTube's [Terms of Service](https://www.youtube.com/t/terms); this integration is not commercially licensed. The tag workflow prepares signed Ride Companion APK assets named `Ride-Companion-BitChord-<tag>.apk` plus ABI splits when this repository is published and its release signing secrets are configured. In-app update checks use only `saappleg/BitChord-Ride-Companion`; they become usable after that repository is published and contains a signed release.
+This fork retains the upstream GPL-3.0 license and notices. The public releases include corresponding source and signed APKs. The [upstream README](https://github.com/kushagrasinghx/BitChord/blob/main/README.md) describes intended use as personal research, education, and fair use. This adaptation does not grant commercial-use rights or establish that public or rideshare playback complies with YouTube's [Terms of Service](https://www.youtube.com/t/terms); this integration is not commercially licensed. Releases include a signed universal APK named `Ride-Companion-BitChord-<tag>.apk` and available ABI splits. In-app update checks use only this fork's public releases.
 
 #### Fork release notes · 1.10.2 (version code 44)
 
@@ -41,7 +41,7 @@ This fork retains the upstream GPL-3.0 license and notices. When distributing a 
 
 #### Upstream updates
 
-The **Sync BitChord upstream** workflow checks upstream `main` once an hour and can also be started manually from GitHub Actions. When new commits are available, it merges them into this fork, advances the fork's version, runs the passenger-controller unit test and production debug build, then pushes the synced source and a release tag. It explicitly dispatches the signed APK release workflow for that tag, which updates the fork-only in-app update feed.
+The **Sync BitChord upstream** workflow checks upstream `main` once an hour and can also be started manually from GitHub Actions. When new commits are available, it merges them into this fork, advances the fork's version, runs the passenger-controller unit test and production debug build, then pushes the synced source and a release tag. It dispatches the signed release workflow from the fork's `main` branch with that tag; the build job checks out the tag without signing secrets, and the isolated signer publishes the signed APKs and updates the fork-only in-app update feed. The fork keeps its own GitHub Actions workflows so upstream workflow changes cannot alter its signing process.
 
 If upstream edits conflict with this fork's integration, the sync stops without publishing a release. Resolve the conflict in the fork and run the workflow again. A conflict limited to the root version file is resolved in favor of the upstream build file, after which the workflow assigns the next fork version.
 
@@ -104,7 +104,7 @@ If upstream edits conflict with this fork's integration, the sync stops without 
 
 <h1><a id="download"></a>Download</h1>
 
-Ride Companion release APKs are not published yet. Do not install an upstream BitChord APK for this integration; it has a different application ID and cannot act as the compatible companion build. Tag releases from this fork will provide signed APKs after the repository and its signing secrets are set up.
+Install the latest signed Ride Companion build from this fork's [Releases](https://github.com/saappleg/BitChord-Ride-Companion/releases) page. Do not install an upstream BitChord APK for this integration; its different application ID cannot act as the compatible companion build.
 
 
 </div>

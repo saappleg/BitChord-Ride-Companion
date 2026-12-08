@@ -55,18 +55,22 @@ val listenTogetherServer: String = (
 
 /*
  * The service that checks this app's hardware key attestation and issues addon
- * tokens. See AddonAuth. Overridable for a staging deployment. A fork that
- * points this at its own server gains nothing: addons only trust tokens signed
- * by the official service's key.
+ * tokens. See AddonAuth. Set ADDON_AUTH_SERVER in local.properties (CI: the
+ * ADDON_AUTH_SERVER secret); left out, addons that ask for BitChord auth don't
+ * work in the build. A fork that points this at its own server gains nothing:
+ * addons only trust tokens signed by the official service's key.
  */
 val addonAuthServer: String = (
     localProps.getProperty("ADDON_AUTH_SERVER")
         ?: System.getenv("ADDON_AUTH_SERVER")
-        ?: "https://bitchord-auth.kushagrasingh.in"
+        ?: ""
     ).trim().trimEnd('/')
+if (addonAuthServer.isEmpty()) {
+    logger.warn("ADDON_AUTH_SERVER is not set (local.properties): addons that ask for BitChord auth won't work in this build.")
+}
 
 // This fork's updater reads only its own public releases, never upstream
-// BitChord's releases. The feed will return 404 until the fork repo is created.
+// BitChord's releases.
 val updateLatestReleaseUrl =
     "https://api.github.com/repos/saappleg/BitChord-Ride-Companion/releases/latest"
 

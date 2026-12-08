@@ -69,6 +69,14 @@ jobs:
               width = max(len(left), len(right))
               return (left + (0,) * (width - len(left))) > (right + (0,) * (width - len(right)))
 
+          fork_base = git("rev-parse", "HEAD").stdout.strip()
+          fork_workflows = set(
+              git("ls-tree", "-r", "--name-only", fork_base, "--", ".github/workflows").stdout.splitlines(),
+          )
+          upstream_workflows = set(
+              git("ls-tree", "-r", "--name-only", "upstream/main", "--", ".github/workflows").stdout.splitlines(),
+          )
+
           if git("merge-base", "--is-ancestor", "upstream/main", "HEAD", check=False).returncode == 0:
               with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                   output.write("sync_needed=false\n")
@@ -83,11 +91,24 @@ jobs:
           merge = git("merge", "--no-ff", "--no-edit", "upstream/main", check=False)
           if merge.returncode != 0:
               conflicts = git("diff", "--name-only", "--diff-filter=U").stdout.splitlines()
-              if conflicts == ["build.gradle.kts"]:
-                  # Upstream owns the build configuration; this fork's version
-                  # is regenerated below after merging the upstream file.
-                  git("checkout", "--theirs", "--", "build.gradle.kts")
-                  git("add", "--", "build.gradle.kts")
+              can_resolve = bool(conflicts) and all(
+                  path == "build.gradle.kts" or path.startswith(".github/workflows/")
+                  for path in conflicts
+              )
+              if can_resolve:
+                  for path in conflicts:
+                      if path == "build.gradle.kts":
+                          # Upstream owns the build configuration; this fork's version
+                          # is regenerated below after merging the upstream file.
+                          git("checkout", "--theirs", "--", path)
+                          git("add", "--", path)
+                      elif path in fork_workflows:
+                          # Release and sync workflows are fork-owned. Upstream code
+                          # must not replace the workflow that handles signing.
+                          git("checkout", fork_base, "--", path)
+                          git("add", "--", path)
+                      else:
+                          git("rm", "-f", "--ignore-unmatch", "--", path, check=False)
                   commit = git("commit", "--no-edit", check=False)
                   if commit.returncode != 0:
                       raise SystemExit(commit.stderr or "Could not complete the version-only merge")
@@ -98,6 +119,14 @@ jobs:
                       "Upstream update needs manual conflict review; no update was published. "
                       f"Conflicting files: {details}"
                   )
+
+          # Keep CI and release automation owned by this fork. Upstream runtime
+          # source is merged, but new or changed workflow files are not imported.
+          for path in sorted(fork_workflows):
+              git("checkout", fork_base, "--", path)
+          for path in sorted(upstream_workflows - fork_workflows):
+              git("rm", "-f", "--ignore-unmatch", "--", path, check=False)
+          git("add", "-A", "--", ".github/workflows")
 
           version_file = Path("build.gradle.kts")
           source = version_file.read_text(encoding="utf-8")
@@ -159,6 +188,7 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: write
+      actions: write
 
     steps:
       - name: Check out the fork
@@ -194,4 +224,4 @@ jobs:
           fi
           git tag -a "$tag" refs/heads/synced-upstream -m "BitChord for Ride Companion $tag"
           git push --atomic origin refs/heads/synced-upstream:refs/heads/main "refs/tags/$tag"
-          gh workflow run android.yml --ref "$tag"
+          gh workflow run android.yml --ref main -f release_tag="$tag"
