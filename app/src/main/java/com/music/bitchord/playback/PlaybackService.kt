@@ -117,6 +117,7 @@ import com.music.bitchord.data.model.QueueEntryIdentity
 import com.music.bitchord.data.model.SearchFilter
 import com.music.bitchord.data.model.SearchResult
 import com.music.bitchord.data.model.BrowseItem
+import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.QueueTier
@@ -10449,6 +10450,7 @@ class PlaybackService : MediaLibraryService() {
         subtitle: String? = null,
         artworkUrl: String? = null,
         folderType: Int = MediaMetadata.FOLDER_TYPE_PLAYLISTS,
+        mediaType: Int? = null,
     ): MediaItem = MediaItem.Builder()
         .setMediaId(mediaId)
         .setMediaMetadata(
@@ -10460,6 +10462,7 @@ class PlaybackService : MediaLibraryService() {
                 .setIsPlayable(false)
                 .setFolderType(folderType)
                 .setExtras(buildContentStyleBundle(CONTENT_STYLE_GRID_ITEM_HINT_VALUE, CONTENT_STYLE_LIST_ITEM_HINT_VALUE))
+                .apply { if (mediaType != null) setMediaType(mediaType) }
                 .build(),
         )
         .build()
@@ -10508,13 +10511,28 @@ class PlaybackService : MediaLibraryService() {
         songs.forEach { songCache[it.videoId] = it }
     }
 
-    private fun browseItemToGridItem(item: BrowseItem): MediaItem = createGridPlaylistItem(
-        mediaId = "browse:${item.browseId}",
-        title = item.title,
-        subtitle = item.subtitle,
-        artworkUrl = item.thumbnailUrl,
-        folderType = if (item.browseId.startsWith("MPREb_")) MediaMetadata.FOLDER_TYPE_ALBUMS else MediaMetadata.FOLDER_TYPE_PLAYLISTS,
-    )
+    private fun browseItemToGridItem(item: BrowseItem): MediaItem {
+        val mediaType = when (item.type) {
+            BrowseType.ALBUM -> MediaMetadata.MEDIA_TYPE_ALBUM
+            BrowseType.ARTIST -> MediaMetadata.MEDIA_TYPE_ARTIST
+            BrowseType.PLAYLIST -> MediaMetadata.MEDIA_TYPE_PLAYLIST
+            BrowseType.OTHER -> null
+        }
+        val folderType = when (item.type) {
+            BrowseType.ALBUM -> MediaMetadata.FOLDER_TYPE_ALBUMS
+            BrowseType.ARTIST -> MediaMetadata.FOLDER_TYPE_ARTISTS
+            BrowseType.PLAYLIST -> MediaMetadata.FOLDER_TYPE_PLAYLISTS
+            BrowseType.OTHER -> MediaMetadata.FOLDER_TYPE_MIXED
+        }
+        return createGridPlaylistItem(
+            mediaId = "browse:${item.browseId}",
+            title = item.title,
+            subtitle = item.subtitle,
+            artworkUrl = item.thumbnailUrl,
+            folderType = folderType,
+            mediaType = mediaType,
+        )
+    }
 
     private fun createFolderItem(
         mediaId: String,

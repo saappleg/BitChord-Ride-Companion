@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.3 — Search result metadata
+
+- Preserves album, artist, and playlist types in the Media3 search results so compatible passenger apps can filter and open the right kind of result.
+- Keeps the existing search-only passenger library boundary and driver queue controls private.
+
 ## 1.10.2 — BitChord for Ride Companion
 
 - Added a side-by-side Android package for the Ride Companion passenger tablet.

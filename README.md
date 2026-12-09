@@ -7,7 +7,7 @@
 
 # BitChord for Ride Companion
 
-### Ride Companion music bridge · BitChord 1.10.2
+### Ride Companion music bridge · BitChord 1.10.3
 
 <br/>
 
@@ -33,11 +33,11 @@
 
 This fork retains the upstream GPL-3.0 license and notices. The public releases include corresponding source and signed APKs. The [upstream README](https://github.com/kushagrasinghx/BitChord/blob/main/README.md) describes intended use as personal research, education, and fair use. This adaptation does not grant commercial-use rights or establish that public or rideshare playback complies with YouTube's [Terms of Service](https://www.youtube.com/t/terms); this integration is not commercially licensed. Releases include a signed universal APK named `Ride-Companion-BitChord-<tag>.apk` and available ABI splits. In-app update checks use only this fork's public releases.
 
-#### Fork release notes · 1.10.2 (version code 44)
+#### Fork release notes · 1.10.3 (version code 45)
 
-- Adds the side-by-side Ride Companion package and passenger-only Media3 controller authorization.
-- Adds a search-only library root with result browsing, song selection, and standard playback controls; driver library folders and custom commands remain unavailable to the passenger controller.
-- Uses a fork-only release feed and `Ride-Companion-BitChord-` APK asset prefix. Updates require a signed release from this fork.
+- Preserves album, artist, and playlist types in passenger search results for Ride Companion's category filters.
+- Keeps the search-only library root, song selection, standard playback controls, and passenger-only controller authorization; driver library folders and queue controls remain private.
+- Uses the fork-only signed release feed and `Ride-Companion-BitChord-` APK asset prefix. Updates require a signed release from this fork.
 
 #### Upstream updates
 
