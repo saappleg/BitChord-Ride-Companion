@@ -30,4 +30,13 @@ class MediaSessionAuthorizationTest {
         assertTrue(isControllerAllowed("com.ridecompanion.app", "com.ridecompanion.bitchord", false, false, false))
         assertFalse(isControllerAllowed("com.ridecompanion.app.debug", "com.ridecompanion.bitchord", false, false, false))
     }
+
+    @Test
+    fun `only the exact Ride Companion package may append a passenger track`() {
+        assertTrue(isRideCompanionController("com.ridecompanion.app"))
+        assertFalse(isRideCompanionController("com.ridecompanion.app.debug"))
+        assertFalse(isRideCompanionController("com.ridecompanion.bitchord"))
+        assertFalse(isRideCompanionController("com.google.android.projection.gearhead"))
+        assertFalse(isRideCompanionController("com.android.systemui"))
+    }
 }

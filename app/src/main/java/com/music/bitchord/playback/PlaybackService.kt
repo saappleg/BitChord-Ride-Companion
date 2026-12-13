@@ -121,6 +121,7 @@ import com.music.bitchord.data.model.BrowseType
 import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.QueueTier
+import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.download.Downloads
 import java.util.concurrent.ConcurrentHashMap
@@ -857,6 +858,7 @@ class PlaybackService : MediaLibraryService() {
     /** Commands exposed as the secondary buttons on the media notification. */
     private val boundedContextCommand = SessionCommand(ACTION_START_BOUNDED_CONTEXT, Bundle.EMPTY)
     private val clearBoundedContextCommand = SessionCommand(ACTION_CLEAR_BOUNDED_CONTEXT, Bundle.EMPTY)
+    private val rideCompanionQueueCommand = SessionCommand(ACTION_RIDE_COMPANION_ADD_TO_QUEUE, Bundle.EMPTY)
     private val favoriteCommand = SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY)
     private val autoplayCommand = SessionCommand(ACTION_TOGGLE_AUTOPLAY, Bundle.EMPTY)
     private val shuffleCommand = SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY)
@@ -9529,12 +9531,14 @@ class PlaybackService : MediaLibraryService() {
             ) {
                 return MediaSession.ConnectionResult.reject()
             }
-            val isRideCompanion = controller.packageName == RIDE_COMPANION_PACKAGE
+            val isRideCompanion = isRideCompanionController(controller.packageName)
             val sessionCommands = if (isRideCompanion) {
-                // The passenger tablet needs library search and the standard
-                // media-session connection only. Driver-only queue, favorite,
-                // version, radio and playback-mode commands stay private.
+                // Allow a single validated append. The driver's queue and other
+                // custom playback commands stay private.
                 MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_SESSION_AND_LIBRARY_COMMANDS
+                    .buildUpon()
+                    .add(rideCompanionQueueCommand)
+                    .build()
             } else {
                 MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
                     .buildUpon()
@@ -9566,6 +9570,8 @@ class PlaybackService : MediaLibraryService() {
                     .add(Player.COMMAND_SEEK_IN_CURRENT_MEDIA_ITEM)
                     .add(Player.COMMAND_SEEK_TO_PREVIOUS_MEDIA_ITEM)
                     .add(Player.COMMAND_SEEK_TO_NEXT_MEDIA_ITEM)
+                    .add(Player.COMMAND_SEEK_TO_PREVIOUS)
+                    .add(Player.COMMAND_SEEK_TO_NEXT)
                     .add(Player.COMMAND_GET_CURRENT_MEDIA_ITEM)
                     .add(Player.COMMAND_GET_METADATA)
                     .add(Player.COMMAND_SET_MEDIA_ITEM)
@@ -9597,6 +9603,13 @@ class PlaybackService : MediaLibraryService() {
             args: Bundle,
         ): ListenableFuture<SessionResult> {
             when (customCommand.customAction) {
+                ACTION_RIDE_COMPANION_ADD_TO_QUEUE -> return Futures.immediateFuture(
+                    appendRideCompanionSong(
+                        session,
+                        controller.packageName,
+                        args.getString(EXTRA_RIDE_COMPANION_MEDIA_ID),
+                    ),
+                )
                 ACTION_QUEUE_REMOVE_WITH_UNDO, ACTION_QUEUE_REMOVE_ENTRIES_WITH_UNDO,
                 ACTION_QUEUE_CLEAR_WITH_UNDO, ACTION_QUEUE_UNDO -> {
                     val editArgs = Bundle(args)
@@ -10251,11 +10264,48 @@ class PlaybackService : MediaLibraryService() {
         private fun isSearchBrowseResult(browseId: String): Boolean =
             searchBrowseResults.values.any { results -> results.any { it.browseId == browseId } }
 
-        private fun isSearchSongResult(mediaId: String): Boolean =
-            searchResults.values.any { songs -> songs.any { it.videoId == mediaId } } ||
-                searchBrowseResults.values.any { results ->
-                    results.any { browse -> searchBrowseSongs[browse.browseId]?.any { it.videoId == mediaId } == true }
-                }
+        private fun searchSongResult(mediaId: String): Song? =
+            searchResults.values.asSequence().flatten().firstOrNull { it.videoId == mediaId }
+                ?: searchBrowseResults.values.asSequence().flatten()
+                    .flatMap { searchBrowseSongs[it.browseId].orEmpty().asSequence() }
+                    .firstOrNull { it.videoId == mediaId }
+
+        private fun isSearchSongResult(mediaId: String): Boolean = searchSongResult(mediaId) != null
+
+        private fun appendRideCompanionSong(
+            session: MediaSession,
+            packageName: String,
+            mediaId: String?,
+        ): SessionResult {
+            if (!isRideCompanionController(packageName)) return SessionResult(SessionError.ERROR_PERMISSION_DENIED)
+            if (mediaId.isNullOrBlank()) return SessionResult(SessionError.ERROR_BAD_VALUE)
+            // Use the search entry itself. The general cache also contains the driver's library.
+            val song = searchSongResult(mediaId)?.takeUnless { it.isUnresolvedSpotify }
+                ?: return SessionResult(SessionError.ERROR_BAD_VALUE)
+            val party = ListenTogether.state.value
+            val activePlayer = session.player
+            if (party.controlsLocked || !activePlayer.isCommandAvailable(Player.COMMAND_CHANGE_MEDIA_ITEMS)) {
+                return SessionResult(SessionError.ERROR_INVALID_STATE)
+            }
+            val upcoming = (activePlayer.mediaItemCount - activePlayer.currentMediaItemIndex - 1).coerceAtLeast(0)
+            if (party.inParty && upcoming >= 25) return SessionResult(SessionError.ERROR_INVALID_STATE)
+
+            val current = activePlayer.currentMediaItem?.toSong()
+            val timeline = (0 until activePlayer.mediaItemCount).map { activePlayer.getMediaItemAt(it).toSong() }
+            val insertion = QueueCoordinator.findUserQueueInsertionIndex(
+                timeline,
+                activePlayer.currentMediaItemIndex,
+                isNext = false,
+            )
+            val queued = song.copy(
+                radioName = current?.radioName,
+                playbackSource = current?.playbackSource ?: getString(R.string.queue),
+                playbackSourceType = current?.playbackSourceType ?: PlaybackSourceType.QUEUE,
+                playbackSourceId = current?.playbackSourceId,
+            ).asQueueEntry(QueueTier.USER_QUEUE)
+            activePlayer.addMediaItem(insertion, queued.toMediaItem())
+            return SessionResult(SessionResult.RESULT_SUCCESS)
+        }
 
         private fun isRideCompanionItemAllowed(mediaId: String): Boolean = when {
             mediaId == MEDIA_RIDE_COMPANION_ID || mediaId == RIDE_COMPANION_SEARCH_INFO_ID -> true
@@ -10657,6 +10707,8 @@ class PlaybackService : MediaLibraryService() {
     private companion object {
         const val MEDIA_ROOT_ID = "root"
         const val MEDIA_RIDE_COMPANION_ID = "ride_companion"
+        const val ACTION_RIDE_COMPANION_ADD_TO_QUEUE = "com.music.bitchord.action.RIDE_COMPANION_ADD_TO_QUEUE"
+        const val EXTRA_RIDE_COMPANION_MEDIA_ID = "mediaId"
         const val RIDE_COMPANION_SEARCH_INFO_ID = "ride_companion_search"
         const val MEDIA_RECENTS_ID = "recents"
         const val MEDIA_QUICK_PICKS_ID = "quick_picks"
@@ -11125,6 +11177,8 @@ private val TRUSTED_CONTROLLER_PACKAGES = setOf(
 
 private const val RIDE_COMPANION_PACKAGE = "com.ridecompanion.app"
 
+internal fun isRideCompanionController(packageName: String): Boolean = packageName == RIDE_COMPANION_PACKAGE
+
 /**
  * Only this app, Ride Companion, its system media surfaces, and the
  * automotive/assistant controllers may connect. A random installed app must
@@ -11137,7 +11191,7 @@ internal fun isControllerAllowed(
     automotive: Boolean,
     autoCompanion: Boolean,
 ): Boolean = packageName == ownPackage ||
-    packageName == RIDE_COMPANION_PACKAGE ||
+    isRideCompanionController(packageName) ||
     trusted ||
     automotive ||
     autoCompanion ||

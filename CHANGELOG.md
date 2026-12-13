@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.4 — Passenger song queue
+
+- Lets Ride Companion append a song from the current search or search collection to the user queue while leaving other queue operations private.
+- Exposes standard next and previous media commands alongside strict adjacent-track skips for Ride Companion.
+
 ## 1.10.3 — Search result metadata
 
 - Preserves album, artist, and playlist types in the Media3 search results so compatible passenger apps can filter and open the right kind of result.
