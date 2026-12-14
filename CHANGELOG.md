@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.10.5 — Ride Companion synced lyrics
+
+- Exposes a bounded, read-only snapshot of BitChord's currently loaded synced lyrics to the authorized Ride Companion app, including word and syllable timestamps.
+- Keeps driver library and queue commands private and rejects lyric requests for a track that is no longer current.
+
 ## 1.10.4 — Passenger song queue
 
 - Lets Ride Companion append a song from the current search or search collection to the user queue while leaving other queue operations private.

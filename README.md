@@ -7,7 +7,7 @@
 
 # BitChord for Ride Companion
 
-### Ride Companion music bridge · BitChord 1.10.3
+### Ride Companion music bridge · BitChord 1.10.5
 
 <br/>
 
@@ -29,7 +29,12 @@
 > BitChord is not affiliated with, endorsed by, or connected to YouTube or Google in any way. Use it at your own discretion.
 
 > [!NOTE]
-> This is a side-by-side GPL-3.0 fork of [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord), synchronized with upstream `main`. Its application ID is `com.ridecompanion.bitchord`, so it installs beside the official BitChord app without replacing its data. The exported Media3 library service authorizes only Ride Companion's exact package (`com.ridecompanion.app`) as an external passenger controller. The passenger app can search, browse returned search results, choose a track, and use standard playback controls. It cannot browse the driver's Recents, Quick Picks, saved playlists, liked songs, downloads, local music, or queue, and cannot send BitChord-specific driver commands.
+> This is a side-by-side GPL-3.0 fork of [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord), synchronized with upstream `main`. Its application ID is `com.ridecompanion.bitchord`, so it installs beside the official BitChord app without replacing its data. The exported Media3 library service authorizes only Ride Companion's exact package (`com.ridecompanion.app`) as an external passenger controller. The passenger app can search, browse returned search results, choose a track, use standard playback controls, and read a bounded snapshot of the current song's synced lyric timing for its karaoke display. It cannot browse the driver's Recents, Quick Picks, saved playlists, liked songs, downloads, local music, or queue, and cannot send BitChord-specific driver commands.
+
+#### Fork release notes · 1.10.5 (version code 47)
+
+- Provides Ride Companion with a read-only snapshot of BitChord's current synced lyrics, including word and syllable timestamps. Requests are limited to the exact current track and the authorized Ride Companion package.
+- Keeps phone playback and the Android Auto audio route in BitChord; Ride Companion receives lyrics and does not receive or route audio.
 
 This fork retains the upstream GPL-3.0 license and notices. The public releases include corresponding source and signed APKs. The [upstream README](https://github.com/kushagrasinghx/BitChord/blob/main/README.md) describes intended use as personal research, education, and fair use. This adaptation does not grant commercial-use rights or establish that public or rideshare playback complies with YouTube's [Terms of Service](https://www.youtube.com/t/terms); this integration is not commercially licensed. Releases include a signed universal APK named `Ride-Companion-BitChord-<tag>.apk` and available ABI splits. In-app update checks use only this fork's public releases.
 

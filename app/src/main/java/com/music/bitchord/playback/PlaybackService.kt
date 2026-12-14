@@ -72,6 +72,8 @@ import androidx.media3.session.MediaSessionService
 import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
+import org.json.JSONArray
+import org.json.JSONObject
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
@@ -859,6 +861,7 @@ class PlaybackService : MediaLibraryService() {
     private val boundedContextCommand = SessionCommand(ACTION_START_BOUNDED_CONTEXT, Bundle.EMPTY)
     private val clearBoundedContextCommand = SessionCommand(ACTION_CLEAR_BOUNDED_CONTEXT, Bundle.EMPTY)
     private val rideCompanionQueueCommand = SessionCommand(ACTION_RIDE_COMPANION_ADD_TO_QUEUE, Bundle.EMPTY)
+    private val rideCompanionLyricsCommand = SessionCommand(ACTION_RIDE_COMPANION_GET_LYRICS, Bundle.EMPTY)
     private val favoriteCommand = SessionCommand(ACTION_TOGGLE_FAVORITE, Bundle.EMPTY)
     private val autoplayCommand = SessionCommand(ACTION_TOGGLE_AUTOPLAY, Bundle.EMPTY)
     private val shuffleCommand = SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY)
@@ -981,6 +984,7 @@ class PlaybackService : MediaLibraryService() {
 
     private var serviceLyricsJob: Job? = null
     private var serviceLyrics: List<LyricLine>? = null
+    private var serviceLyricsMediaId: String? = null
     private var lastPublishedSubtitle: String? = null
     private var lyricsTickerJob: Job? = null
 
@@ -8689,6 +8693,7 @@ class PlaybackService : MediaLibraryService() {
         serviceLyricsJob?.cancel()
         serviceLyricsJob = null
         serviceLyrics = null
+        serviceLyricsMediaId = null
         cancelPrefetch()
         trackAnalyzer.release()
         loudnessRetryJob?.cancel()
@@ -8766,21 +8771,28 @@ class PlaybackService : MediaLibraryService() {
     }
 
     private fun loadLyricsForCurrentTrack() {
-        val currentSong = player?.currentMediaItem?.toSong() ?: run {
+        val currentItem = player?.currentMediaItem
+        val mediaId = currentItem?.mediaId
+        val currentSong = currentItem?.toSong() ?: run {
             serviceLyrics = null
+            serviceLyricsMediaId = null
+            serviceLyricsJob?.cancel()
+            serviceLyricsJob = null
             stopLyricsTicker()
             return
         }
 
+        serviceLyrics = null
+        serviceLyricsMediaId = null
+        serviceLyricsJob?.cancel()
         if (!AppSettings.syncedLyrics.value) {
-            serviceLyrics = null
+            serviceLyricsJob = null
             stopLyricsTicker()
             return
         }
 
         val trackDurationMs = (player?.duration ?: 0L).takeIf { it > 0 } ?: 0L
 
-        serviceLyricsJob?.cancel()
         serviceLyricsJob = scope.launch(Dispatchers.IO) {
             val localUri = currentSong.localUri
             val embedded = localUri?.let { EmbeddedLyrics.forUri(this@PlaybackService, it) }
@@ -8801,12 +8813,66 @@ class PlaybackService : MediaLibraryService() {
                 lines = found?.lines?.takeIf(EmbeddedLyrics::isSynced) ?: embedded ?: found?.lines
             }
             withContext(Dispatchers.Main) {
+                if (player?.currentMediaItem?.mediaId != mediaId) return@withContext
                 serviceLyrics = lines
+                serviceLyricsMediaId = mediaId
                 if (player?.isPlaying == true) {
                     updateLyricSubtitle()
                 }
             }
         }
+    }
+
+    private fun createRideCompanionLyricsResult(requestedMediaId: String): SessionResult {
+        val currentMediaId = player?.currentMediaItem?.mediaId
+        if (currentMediaId != requestedMediaId || serviceLyricsMediaId != requestedMediaId) {
+            return SessionResult(SessionError.ERROR_INVALID_STATE)
+        }
+        val lyrics = serviceLyrics?.takeIf(EmbeddedLyrics::isSynced).orEmpty()
+        val lines = JSONArray()
+        lyrics.take(MAX_RIDE_COMPANION_LYRICS_LINES).forEach { line ->
+            val words = JSONArray()
+            line.words.take(MAX_RIDE_COMPANION_WORDS_PER_LINE).forEach { word ->
+                val syllables = JSONArray()
+                word.syllables.take(MAX_RIDE_COMPANION_SYLLABLES_PER_WORD).forEach { syllable ->
+                    syllables.put(
+                        JSONObject()
+                            .put("startMs", syllable.startMs)
+                            .put("endMs", syllable.endMs)
+                            .put("startChar", syllable.startChar)
+                            .put("endChar", syllable.endChar),
+                    )
+                }
+                words.put(
+                    JSONObject()
+                        .put("startMs", word.startMs)
+                        .put("endMs", word.endMs)
+                        .put("text", word.text.take(MAX_RIDE_COMPANION_WORD_CHARS))
+                        .put("syllables", syllables),
+                )
+            }
+            lines.put(
+                JSONObject()
+                    .put("timeMs", line.timeMs)
+                    .put("endMs", line.endMs)
+                    .put("text", line.text.take(MAX_RIDE_COMPANION_LINE_CHARS))
+                    .put("words", words),
+            )
+        }
+        val payload = JSONObject()
+            .put("mediaId", currentMediaId)
+            .put("available", lyrics.isNotEmpty())
+            .put("lines", lines)
+        while (payload.toString().toByteArray(Charsets.UTF_8).size > MAX_RIDE_COMPANION_LYRICS_BYTES && lines.length() > 1) {
+            lines.remove(lines.length() - 1)
+        }
+        if (payload.toString().toByteArray(Charsets.UTF_8).size > MAX_RIDE_COMPANION_LYRICS_BYTES) {
+            payload.put("available", false).put("lines", JSONArray())
+        }
+        return SessionResult(
+            SessionResult.RESULT_SUCCESS,
+            Bundle().apply { putString(EXTRA_RIDE_COMPANION_LYRICS_JSON, payload.toString()) },
+        )
     }
 
     private fun startLyricsTicker() {
@@ -9533,11 +9599,12 @@ class PlaybackService : MediaLibraryService() {
             }
             val isRideCompanion = isRideCompanionController(controller.packageName)
             val sessionCommands = if (isRideCompanion) {
-                // Allow a single validated append. The driver's queue and other
-                // custom playback commands stay private.
+                // Expose only the passenger's validated queue append and the
+                // read-only timed-lyrics snapshot; driver queue commands remain private.
                 MediaSession.ConnectionResult.DEFAULT_UNTRUSTED_SESSION_AND_LIBRARY_COMMANDS
                     .buildUpon()
                     .add(rideCompanionQueueCommand)
+                    .add(rideCompanionLyricsCommand)
                     .build()
             } else {
                 MediaSession.ConnectionResult.DEFAULT_SESSION_AND_LIBRARY_COMMANDS
@@ -9610,6 +9677,23 @@ class PlaybackService : MediaLibraryService() {
                         args.getString(EXTRA_RIDE_COMPANION_MEDIA_ID),
                     ),
                 )
+                ACTION_RIDE_COMPANION_GET_LYRICS -> {
+                    if (!isRideCompanionController(controller.packageName)) {
+                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_PERMISSION_DENIED))
+                    }
+                    val requestedMediaId = args.getString(EXTRA_RIDE_COMPANION_MEDIA_ID).orEmpty()
+                    if (requestedMediaId.isBlank()) {
+                        return Futures.immediateFuture(SessionResult(SessionError.ERROR_BAD_VALUE))
+                    }
+                    return scope.future {
+                        withTimeoutOrNull(RIDE_COMPANION_LYRICS_WAIT_MS) { serviceLyricsJob?.join() }
+                        if (!isRideCompanionController(controller.packageName)) {
+                            SessionResult(SessionError.ERROR_PERMISSION_DENIED)
+                        } else {
+                            createRideCompanionLyricsResult(requestedMediaId)
+                        }
+                    }
+                }
                 ACTION_QUEUE_REMOVE_WITH_UNDO, ACTION_QUEUE_REMOVE_ENTRIES_WITH_UNDO,
                 ACTION_QUEUE_CLEAR_WITH_UNDO, ACTION_QUEUE_UNDO -> {
                     val editArgs = Bundle(args)
@@ -10708,7 +10792,16 @@ class PlaybackService : MediaLibraryService() {
         const val MEDIA_ROOT_ID = "root"
         const val MEDIA_RIDE_COMPANION_ID = "ride_companion"
         const val ACTION_RIDE_COMPANION_ADD_TO_QUEUE = "com.music.bitchord.action.RIDE_COMPANION_ADD_TO_QUEUE"
+        const val ACTION_RIDE_COMPANION_GET_LYRICS = "com.music.bitchord.action.RIDE_COMPANION_GET_LYRICS"
         const val EXTRA_RIDE_COMPANION_MEDIA_ID = "mediaId"
+        const val EXTRA_RIDE_COMPANION_LYRICS_JSON = "lyricsJson"
+        const val RIDE_COMPANION_LYRICS_WAIT_MS = 8_000L
+        const val MAX_RIDE_COMPANION_LYRICS_BYTES = 48_000
+        const val MAX_RIDE_COMPANION_LYRICS_LINES = 400
+        const val MAX_RIDE_COMPANION_LINE_CHARS = 500
+        const val MAX_RIDE_COMPANION_WORDS_PER_LINE = 64
+        const val MAX_RIDE_COMPANION_WORD_CHARS = 80
+        const val MAX_RIDE_COMPANION_SYLLABLES_PER_WORD = 12
         const val RIDE_COMPANION_SEARCH_INFO_ID = "ride_companion_search"
         const val MEDIA_RECENTS_ID = "recents"
         const val MEDIA_QUICK_PICKS_ID = "quick_picks"

@@ -255,9 +255,11 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_TAG: ${{ inputs.release_tag }}
-        run: >-
-          gh release create "$RELEASE_TAG" release-assets/*.apk
-          --repo "$GITHUB_REPOSITORY"
-          --verify-tag
-          --title "BitChord for Ride Companion $RELEASE_TAG"
-          --generate-notes
+        run: |
+          if gh api "repos/$GITHUB_REPOSITORY/releases/tags/$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" release-assets/*.apk --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$RELEASE_TAG" release-assets/*.apk \
+              --repo "$GITHUB_REPOSITORY" --verify-tag \
+              --title "BitChord for Ride Companion $RELEASE_TAG" --generate-notes
+          fi
