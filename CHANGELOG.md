@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.11 — Upstream sync and passenger bridge
+
+- Synced upstream BitChord through commit `2e7d9d3` while preserving the Ride Companion Media3 passenger bridge.
+- Keeps passenger search, result browsing, playback, queue-add, skip controls, and read-only timed lyrics; driver library and queue data remain private.
+- Updates the fork-only release feed and automated upstream sync so tested app and TV builds are required before source and a release tag are pushed.
+- Upstream's web client now lives in [BitChord-PC](https://github.com/TeamBitChord/BitChord-PC); this fork's signed release publishes phone and Wear OS APKs.
+
 ## 1.10.5 — Ride Companion synced lyrics
 
 - Exposes a bounded, read-only snapshot of BitChord's currently loaded synced lyrics to the authorized Ride Companion app, including word and syllable timestamps.
