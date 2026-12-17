@@ -1,6 +1,10 @@
 package com.music.bitchord.data
 
 import com.music.bitchord.data.proxy.ProxyRouter
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -167,13 +171,35 @@ object Http {
         .addInterceptor(webDavInterceptor)
         .build()
 
+    private val evictionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
     /**
      * Drops pooled connections after a proxy change.
      *
      * A kept-alive socket was opened through the old route; reusing it would
      * quietly send the next request around the proxy the user just selected.
+     *
+     * Closing pooled TLS/TCP sockets touches the network stack and throws
+     * `NetworkOnMainThreadException` on Android's main thread, so main-thread
+     * callers offload eviction to [Dispatchers.IO] while background/JVM callers
+     * evict synchronously before issuing the next request.
      */
     fun evictConnections() {
-        client.connectionPool.evictAll()
+        evictConnectionsWith(
+            onMainThread = isMainThread(),
+            evict = { client.connectionPool.evictAll() },
+        )
+    }
+
+    internal fun evictConnectionsWith(
+        onMainThread: Boolean,
+        evict: () -> Unit,
+        dispatchOffMain: (() -> Unit) -> Unit = { task -> evictionScope.launch { task() } },
+    ) {
+        if (onMainThread) {
+            dispatchOffMain(evict)
+        } else {
+            evict()
+        }
     }
 }

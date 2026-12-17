@@ -46,7 +46,9 @@ import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.data.sources.addon.AddonClient
 import dev.chrisbanes.haze.HazeState
 import dev.chrisbanes.haze.materials.ExperimentalHazeMaterialsApi
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * The app-wide proxy editor, opened from Settings > Network.
@@ -66,13 +68,15 @@ fun GlobalProxyEditorAlert(
     val saved = AppSettings.proxyConfig
     var draft by remember { mutableStateOf(GlobalProxyDraft.from(saved)) }
     var testing by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<ProxyStatus?>(null) }
 
+    val busy = testing || saving
     val validation = draft.validationError()
-    val canSave = !testing && validation == null
+    val canSave = !busy && validation == null
     val canTest = canSave && draft.enabled
 
-    AlertScaffold(hazeState = hazeState, onDismiss = { if (!testing) onDismiss() }) {
+    AlertScaffold(hazeState = hazeState, onDismiss = { if (!busy) onDismiss() }) {
         ProxyAlertBody(
             title = stringResource(R.string.proxy),
             description = stringResource(R.string.proxy_subtitle),
@@ -94,7 +98,7 @@ fun GlobalProxyEditorAlert(
                 onUsername = { draft = draft.copy(username = it); status = null },
                 password = draft.password,
                 onPassword = { draft = draft.copy(password = it); status = null },
-                enabled = !testing,
+                enabled = !busy,
             )
             if (draft.protocol == ProxyProtocol.HTTPS) {
                 Spacer(Modifier.height(10.dp))
@@ -134,15 +138,21 @@ fun GlobalProxyEditorAlert(
             emphasised = true,
             enabled = canSave,
             onClick = {
-                AppSettings.setProxyConfig(draft.toConfig())
-                onDismiss()
+                saving = true
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        AppSettings.setProxyConfig(draft.toConfig())
+                    }
+                    saving = false
+                    onDismiss()
+                }
             },
         )
         AlertRule()
         AlertAction(
             label = stringResource(R.string.proxy_reset),
             emphasised = false,
-            enabled = !testing,
+            enabled = !busy,
             onClick = {
                 draft = GlobalProxyDraft()
                 status = null
@@ -152,7 +162,7 @@ fun GlobalProxyEditorAlert(
         AlertAction(
             label = stringResource(R.string.cancel),
             emphasised = false,
-            enabled = !testing,
+            enabled = !busy,
             onClick = onDismiss,
         )
     }
@@ -176,13 +186,15 @@ fun SourceProxyEditorAlert(
     val scope = rememberCoroutineScope()
     var draft by remember(config.id) { mutableStateOf(SourceProxyDraft.from(config.proxy)) }
     var testing by remember { mutableStateOf(false) }
+    var saving by remember { mutableStateOf(false) }
     var status by remember { mutableStateOf<ProxyStatus?>(null) }
 
+    val busy = testing || saving
     val validation = draft.validationError()
-    val canSave = !testing && validation == null
-    val canTest = !testing && validation == null
+    val canSave = !busy && validation == null
+    val canTest = !busy && validation == null
 
-    AlertScaffold(hazeState = hazeState, onDismiss = { if (!testing) onDismiss() }) {
+    AlertScaffold(hazeState = hazeState, onDismiss = { if (!busy) onDismiss() }) {
         ProxyAlertBody(
             title = stringResource(R.string.source_proxy),
             description = config.displayName,
@@ -225,7 +237,7 @@ fun SourceProxyEditorAlert(
                     onUsername = { draft = draft.copy(username = it); status = null },
                     password = draft.password,
                     onPassword = { draft = draft.copy(password = it); status = null },
-                    enabled = !testing,
+                    enabled = !busy,
                 )
                 if (draft.protocol == ProxyProtocol.HTTPS) {
                     Spacer(Modifier.height(10.dp))
@@ -272,20 +284,26 @@ fun SourceProxyEditorAlert(
             emphasised = true,
             enabled = canSave,
             onClick = {
-                // Re-read the row: the source may have learned a manifest or
-                // changed a policy while this editor was open, and saving a
-                // stale copy would undo that.
-                SourceRegistry.config(config.id)?.let { latest ->
-                    SourceRegistry.update(latest.copy(proxy = draft.toSourceProxy()))
+                saving = true
+                scope.launch {
+                    withContext(Dispatchers.IO) {
+                        // Re-read the row: the source may have learned a manifest or
+                        // changed a policy while this editor was open, and saving a
+                        // stale copy would undo that.
+                        SourceRegistry.config(config.id)?.let { latest ->
+                            SourceRegistry.update(latest.copy(proxy = draft.toSourceProxy()))
+                        }
+                    }
+                    saving = false
+                    onSaved()
                 }
-                onSaved()
             },
         )
         AlertRule()
         AlertAction(
             label = stringResource(R.string.proxy_reset),
             emphasised = false,
-            enabled = !testing,
+            enabled = !busy,
             onClick = {
                 draft = SourceProxyDraft()
                 status = null
@@ -295,7 +313,7 @@ fun SourceProxyEditorAlert(
         AlertAction(
             label = stringResource(R.string.cancel),
             emphasised = false,
-            enabled = !testing,
+            enabled = !busy,
             onClick = onDismiss,
         )
     }

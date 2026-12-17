@@ -6282,8 +6282,10 @@ private fun BitChordApp(
                 onDismiss = { editingSource = null },
                 onSaved = { editingSource = null },
                 onDelete = {
-                    SourceRegistry.remove(config.id)
-                    editingSource = null
+                    scope.launch {
+                        withContext(Dispatchers.IO) { SourceRegistry.remove(config.id) }
+                        editingSource = null
+                    }
                 },
                 scope = scope,
             )

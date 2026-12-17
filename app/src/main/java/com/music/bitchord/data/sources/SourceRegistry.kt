@@ -144,6 +144,8 @@ object SourceRegistry {
     /** Every configured source, enabled or not. */
     val configs = MutableStateFlow<List<SourceConfig>>(emptyList())
 
+    private val lock = Any()
+
     /**
      * Built instances, keyed by config id, rebuilt whenever [configs] changes.
      *
@@ -151,26 +153,29 @@ object SourceRegistry {
      * state — a module whose index has already been fetched — keeps it across
      * tracks instead of re-probing on every resolve.
      */
+    @Volatile
     private var instances: Map<String, MusicSource> = emptyMap()
 
     fun init(context: Context) {
-        // Same repair and degradation as AuthStore; see EncryptedPrefs.
-        prefs = EncryptedPrefs.open(context, "bitchord_sources", "bitchord_sources_plain")
+        synchronized(lock) {
+            // Same repair and degradation as AuthStore; see EncryptedPrefs.
+            prefs = EncryptedPrefs.open(context, "bitchord_sources", "bitchord_sources_plain")
 
-        val stored = prefs.getString(KEY_SOURCES, null)?.let(::decodeStored) ?: emptyList()
-        val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
-        val after = sourcesForInit(stored, forceJioSaavnOff = !jioOptInMigrationDone)
+            val stored = prefs.getString(KEY_SOURCES, null)?.let(::decodeStored) ?: emptyList()
+            val jioOptInMigrationDone = prefs.getBoolean(KEY_JIOSAAVN_OPT_IN_V1, false)
+            val after = sourcesForInit(stored, forceJioSaavnOff = !jioOptInMigrationDone)
 
-        // Publish state and the migration marker in one preferences edit. If a
-        // process dies after recording the marker but before recording the
-        // disabled source, the next launch would otherwise believe the forced
-        // opt-out had already happened and silently restore the old on state.
-        publish(after, persist = false)
-        if (after != stored || !jioOptInMigrationDone) {
-            prefs.edit()
-                .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), after))
-                .putBoolean(KEY_JIOSAAVN_OPT_IN_V1, true)
-                .apply()
+            // Publish state and the migration marker in one preferences edit. If a
+            // process dies after recording the marker but before recording the
+            // disabled source, the next launch would otherwise believe the forced
+            // opt-out had already happened and silently restore the old on state.
+            publish(after, persist = false)
+            if (after != stored || !jioOptInMigrationDone) {
+                prefs.edit()
+                    .putString(KEY_SOURCES, json.encodeToString(ListSerializer(SourceConfig.serializer()), after))
+                    .putBoolean(KEY_JIOSAAVN_OPT_IN_V1, true)
+                    .apply()
+            }
         }
     }
 
@@ -298,34 +303,36 @@ object SourceRegistry {
         qualityOptions: List<AddonQualityOption>,
         bitchordAuth: Boolean,
     ) {
-        val current = config(configId) ?: return
-        if (current.allowDownloads == allowDownloads &&
-            current.checkValidLossless == checkValidLossless &&
-            current.qualityOptions == qualityOptions &&
-            current.bitchordAuth == bitchordAuth
-        ) {
-            return
+        synchronized(lock) {
+            val current = config(configId) ?: return
+            if (current.allowDownloads == allowDownloads &&
+                current.checkValidLossless == checkValidLossless &&
+                current.qualityOptions == qualityOptions &&
+                current.bitchordAuth == bitchordAuth
+            ) {
+                return
+            }
+            TrackLog.d(
+                TAG,
+                "${current.displayName}: manifest now says allowDownloads=$allowDownloads " +
+                    "checkValidLossless=$checkValidLossless qualityOptions=${qualityOptions.map { it.value }} " +
+                    "bitchordAuth=$bitchordAuth",
+            )
+            publish(
+                configs.value.map {
+                    if (it.id == configId) {
+                        it.copy(
+                            allowDownloads = allowDownloads,
+                            checkValidLossless = checkValidLossless,
+                            qualityOptions = qualityOptions,
+                            bitchordAuth = bitchordAuth,
+                        )
+                    } else {
+                        it
+                    }
+                },
+            )
         }
-        TrackLog.d(
-            TAG,
-            "${current.displayName}: manifest now says allowDownloads=$allowDownloads " +
-                "checkValidLossless=$checkValidLossless qualityOptions=${qualityOptions.map { it.value }} " +
-                "bitchordAuth=$bitchordAuth",
-        )
-        publish(
-            configs.value.map {
-                if (it.id == configId) {
-                    it.copy(
-                        allowDownloads = allowDownloads,
-                        checkValidLossless = checkValidLossless,
-                        qualityOptions = qualityOptions,
-                        bitchordAuth = bitchordAuth,
-                    )
-                } else {
-                    it
-                }
-            },
-        )
     }
 
     /**
@@ -334,10 +341,12 @@ object SourceRegistry {
      * it was: there is nothing new to replace it with.
      */
     fun markAddonOutdated(configId: String) {
-        val current = config(configId) ?: return
-        if (current.bitchordAuth == false) return
-        TrackLog.d(TAG, "${current.displayName}: no usable manifest, so it can't declare bitchordAuth")
-        publish(configs.value.map { if (it.id == configId) it.copy(bitchordAuth = false) else it })
+        synchronized(lock) {
+            val current = config(configId) ?: return
+            if (current.bitchordAuth == false) return
+            TrackLog.d(TAG, "${current.displayName}: no usable manifest, so it can't declare bitchordAuth")
+            publish(configs.value.map { if (it.id == configId) it.copy(bitchordAuth = false) else it })
+        }
     }
 
     /** The common eligibility gate used by playback and download source walks. */
@@ -399,12 +408,19 @@ object SourceRegistry {
 
     // ── Editing ─────────────────────────────────────────────────────────
 
-    fun add(config: SourceConfig) = publish(configs.value + config.tidied())
-
-    fun update(config: SourceConfig) =
-        config.tidied().let { tidied ->
-            publish(configs.value.map { if (it.id == tidied.id) tidied else it })
+    fun add(config: SourceConfig) {
+        synchronized(lock) {
+            publish(configs.value + config.tidied())
         }
+    }
+
+    fun update(config: SourceConfig) {
+        synchronized(lock) {
+            config.tidied().let { tidied ->
+                publish(configs.value.map { if (it.id == tidied.id) tidied else it })
+            }
+        }
+    }
 
     /**
      * The config as it should be stored, rather than as it was typed.
@@ -428,9 +444,11 @@ object SourceRegistry {
         }
 
     fun remove(configId: String) {
-        val target = config(configId) ?: return
-        if (target.kind in BUILT_IN_KINDS) return
-        publish(configs.value.filterNot { it.id == configId })
+        synchronized(lock) {
+            val target = config(configId) ?: return
+            if (target.kind in BUILT_IN_KINDS) return
+            publish(configs.value.filterNot { it.id == configId })
+        }
     }
 
     /**
@@ -445,8 +463,10 @@ object SourceRegistry {
      * see [SourcesScreen][com.music.bitchord.ui.screens.SourcesScreen].
      */
     fun setEnabled(configId: String, enabled: Boolean) {
-        if (!enabled && config(configId)?.kind == SourceKind.YOUTUBE) return
-        publish(configs.value.map { if (it.id == configId) it.copy(enabled = enabled) else it })
+        synchronized(lock) {
+            if (!enabled && config(configId)?.kind == SourceKind.YOUTUBE) return
+            publish(configs.value.map { if (it.id == configId) it.copy(enabled = enabled) else it })
+        }
     }
 
     /**
@@ -466,14 +486,16 @@ object SourceRegistry {
      * its rank is decided by its kind and is not the user's to set.
      */
     fun reorderAddons(orderedIds: List<String>) {
-        val addons = configs.value.filter { it.kind.isUserAdded }
-        if (addons.size < 2) return
-        val byId = addons.associateBy { it.id }
-        val moved = orderedIds.mapNotNull(byId::get)
-        val missed = addons.filterNot { config -> moved.any { it.id == config.id } }
-        val reordered = moved + missed
-        if (reordered.map { it.id } == addons.map { it.id }) return
-        publish(reordered + configs.value.filterNot { it.kind.isUserAdded })
+        synchronized(lock) {
+            val addons = configs.value.filter { it.kind.isUserAdded }
+            if (addons.size < 2) return
+            val byId = addons.associateBy { it.id }
+            val moved = orderedIds.mapNotNull(byId::get)
+            val missed = addons.filterNot { config -> moved.any { it.id == config.id } }
+            val reordered = moved + missed
+            if (reordered.map { it.id } == addons.map { it.id }) return
+            publish(reordered + configs.value.filterNot { it.kind.isUserAdded })
+        }
     }
 
     private fun publish(next: List<SourceConfig>, persist: Boolean = true) {

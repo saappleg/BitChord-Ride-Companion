@@ -181,7 +181,9 @@ fun SourcesScreen(
                     // Off the stored config, not the one this pass started with:
                     // the probe above may have just refreshed it, and the user
                     // may have picked a quality in the meantime.
-                    SourceRegistry.config(config.id)?.let { SourceRegistry.update(it.copy(label = named)) }
+                    withContext(Dispatchers.IO) {
+                        SourceRegistry.config(config.id)?.let { SourceRegistry.update(it.copy(label = named)) }
+                    }
                 }
             }
         }
@@ -1197,15 +1199,23 @@ internal fun SourceEditorAlert(
                 is SourceHealth.Rejected -> health.reason
                 is SourceHealth.Unreachable -> health.reason
             }
-            busy = false
 
             // Saved even when the probe came back unhappy, but only once the
             // format is known: a server that is asleep is still worth storing —
             // that was true before and is why Test was never mandatory — while
             // a URL nothing can be made of is not.
+            //
+            // Persisted on IO so ProxyRouter updates and connection-pool
+            // eviction complete off the main thread before onSaved() dismisses
+            // the editor and triggers follow-up probes.
             if (thenSave) {
-                if (isNew) SourceRegistry.add(found) else SourceRegistry.update(found)
+                withContext(Dispatchers.IO) {
+                    if (isNew) SourceRegistry.add(found) else SourceRegistry.update(found)
+                }
+                busy = false
                 onSaved()
+            } else {
+                busy = false
             }
         }
     }
