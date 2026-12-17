@@ -7,7 +7,7 @@
 
 # BitChord for Ride Companion
 
-### Ride Companion music bridge · BitChord 1.11
+### Ride Companion music bridge · BitChord 1.11.1
 
 <br/>
 
@@ -30,6 +30,12 @@
 
 > [!NOTE]
 > This is a side-by-side GPL-3.0 fork of [kushagrasinghx/BitChord](https://github.com/kushagrasinghx/BitChord), synchronized with upstream `main`. Its application ID is `com.ridecompanion.bitchord`, so it installs beside the official BitChord app without replacing its data. The exported Media3 library service authorizes only Ride Companion's exact package (`com.ridecompanion.app`) as an external passenger controller. The passenger app can search, browse returned search results, choose a track, use standard playback controls, and read a bounded snapshot of the current song's synced lyric timing for its karaoke display. It cannot browse the driver's Recents, Quick Picks, saved playlists, liked songs, downloads, local music, or queue, and cannot send BitChord-specific driver commands.
+
+#### Fork release notes · 1.11.1 (version code 49)
+
+- Syncs upstream BitChord `main` through commit `7fea3d1` (`v1.11.1`) while retaining the Ride Companion passenger search, browse, play, queue-add, skip, and timed-lyrics bridge.
+- Fixes `NetworkOnMainThreadException` when saving, editing, deleting, or proxying addon sources, and hardens the hourly upstream sync workflow with resilient `AppUpdateChecker` integration and post-merge feed validation.
+- Uses the fork's signed update feed (`saappleg/BitChord-Ride-Companion`) and `Ride-Companion-BitChord-` APK naming; publishes the phone and Wear OS APKs.
 
 #### Fork release notes · 1.11 (version code 48)
 

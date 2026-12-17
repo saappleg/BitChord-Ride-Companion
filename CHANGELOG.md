@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.11.1 — Upstream sync, connection eviction fix, and sync workflow hardening
+
+- Synced upstream BitChord through commit `7fea3d1` (`v1.11.1`) while preserving the Ride Companion Media3 passenger bridge and fork-only signed release feed.
+- Fixed `NetworkOnMainThreadException` when adding, updating, deleting, or proxying addon sources by guarding `Http.evictConnections()`, moving source/proxy saves to `Dispatchers.IO`, and synchronizing `SourceRegistry`.
+- Replaced brittle regex matching in `.github/workflows/sync-upstream.yml` with a Kotlin-aware sync script (`.github/scripts/sync_upstream.py`), post-merge update-feed validation, and regression tests.
+
 ## 1.11 — Upstream sync and passenger bridge
 
 - Synced upstream BitChord through commit `2e7d9d3` while preserving the Ride Companion Media3 passenger bridge.

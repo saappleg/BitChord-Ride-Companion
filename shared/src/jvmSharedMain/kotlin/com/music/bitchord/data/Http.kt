@@ -1,10 +1,6 @@
 package com.music.bitchord.data
 
 import com.music.bitchord.data.proxy.ProxyRouter
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.SupervisorJob
-import kotlinx.coroutines.launch
 import okhttp3.ConnectionPool
 import okhttp3.Dispatcher
 import okhttp3.OkHttpClient
@@ -14,7 +10,12 @@ import okio.BufferedSource
 import okio.ForwardingSource
 import okio.Source
 import okio.buffer
+import java.util.concurrent.AbstractExecutorService
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.SynchronousQueue
+import java.util.concurrent.ThreadPoolExecutor
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicLong
 
@@ -26,9 +27,13 @@ import java.util.concurrent.atomic.AtomicLong
  *
  * Sharing matters: googlevideo binds a stream URL to the connection context of
  * the `player` request that minted it. If Innertube and ExoPlayer used
- * separate HTTP stacks they could resolve to different addresses (v4 vs v6)
- * and the media fetch would come back 403. Sharing the transport keeps DNS,
- * address family and connection pooling identical for both.
+ * separate HTTP stacks they could resolve to different addresses and the
+ * media fetch would come back 403. Sharing the transport keeps DNS and
+ * connection pooling identical for both. It does not keep the address family
+ * identical: the player request and the media fetch go to different hosts,
+ * and fast fallback picks IPv4 or IPv6 for each connection on its own. That
+ * part is [YouTubeAddressFamily]'s, through the resolver and guard installed
+ * below.
  *
  * That sharing has a cost the defaults don't budget for. Every request the
  * app makes — [Innertube]'s player/browse calls, NewPipe's own signature and
@@ -69,6 +74,11 @@ object Http {
     private const val USAGE_LOGGING_ENABLED = false
     private const val USAGE_TAG = "BCDataUsage"
     private val usageTotals = ConcurrentHashMap<String, AtomicLong>()
+
+    /** Closing an idle TLS socket can perform network I/O, so never do it on the caller's thread. */
+    private val connectionEvictor = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "BitChord-connection-evictor").apply { isDaemon = true }
+    }
 
     private class CountingSource(source: Source, private val onClose: (Long) -> Unit) :
         ForwardingSource(source) {
@@ -138,12 +148,45 @@ object Http {
         chain.proceed(request)
     }
 
+    /**
+     * The dispatcher's thread pool, which nothing outside this object can shut down.
+     *
+     * Ktor's OkHttp engine, on [io.ktor.client.HttpClient.close], shuts down the
+     * dispatcher executor of the client it built from `preconfigured`. That client
+     * comes from `newBuilder()`, so it shares this app-wide dispatcher. Closing any
+     * one of those Ktor clients (Discord's, for one, on every RPC stop or account
+     * lookup) left every later async call in the app failing with "executor
+     * rejected" until the process died. Shutdown is a no-op here, so the pool lives
+     * as long as the process does. Its threads still die after a minute idle.
+     */
+    private class ProcessLifetimeExecutor(
+        private val delegate: ExecutorService,
+    ) : AbstractExecutorService() {
+        override fun execute(command: Runnable) = delegate.execute(command)
+        override fun shutdown() = Unit
+        override fun shutdownNow(): MutableList<Runnable> = mutableListOf()
+        override fun isShutdown() = false
+        override fun isTerminated() = false
+        override fun awaitTermination(timeout: Long, unit: TimeUnit) = false
+    }
+
+    private val dispatcherExecutor: ExecutorService = ProcessLifetimeExecutor(
+        // OkHttp's own default pool: unbounded, no queue, idle threads reaped.
+        ThreadPoolExecutor(0, Int.MAX_VALUE, 60, TimeUnit.SECONDS, SynchronousQueue()) { task ->
+            Thread(task, "OkHttp Dispatcher").apply { isDaemon = false }
+        },
+    )
+
     private val baseClient: OkHttpClient = OkHttpClient.Builder()
         .connectTimeout(20, TimeUnit.SECONDS)
         .readTimeout(30, TimeUnit.SECONDS)
         .retryOnConnectionFailure(true)
-        .dispatcher(Dispatcher().apply { maxRequestsPerHost = 16 })
+        .dispatcher(Dispatcher(dispatcherExecutor).apply { maxRequestsPerHost = 16 })
         .connectionPool(ConnectionPool(16, 5, TimeUnit.MINUTES))
+        // YouTube on IPv4 only, on networks where the families split its link
+        // from its media; everything else resolves as the system does.
+        .dns(YouTubeAddressFamily.dns)
+        .addInterceptor(YouTubeAddressFamily.connectGuard)
         // The selector is asked once per connection, so a proxy change takes
         // effect for new connections without rebuilding every client that was
         // derived from this one.
@@ -171,8 +214,6 @@ object Http {
         .addInterceptor(webDavInterceptor)
         .build()
 
-    private val evictionScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-
     /**
      * Drops pooled connections after a proxy change.
      *
@@ -181,8 +222,8 @@ object Http {
      *
      * Closing pooled TLS/TCP sockets touches the network stack and throws
      * `NetworkOnMainThreadException` on Android's main thread, so main-thread
-     * callers offload eviction to [Dispatchers.IO] while background/JVM callers
-     * evict synchronously before issuing the next request.
+     * callers offload eviction to [connectionEvictor] while background/JVM
+     * callers evict synchronously before issuing the next request.
      */
     fun evictConnections() {
         evictConnectionsWith(
@@ -194,7 +235,7 @@ object Http {
     internal fun evictConnectionsWith(
         onMainThread: Boolean,
         evict: () -> Unit,
-        dispatchOffMain: (() -> Unit) -> Unit = { task -> evictionScope.launch { task() } },
+        dispatchOffMain: (() -> Unit) -> Unit = { task -> connectionEvictor.execute(task) },
     ) {
         if (onMainThread) {
             dispatchOffMain(evict)
