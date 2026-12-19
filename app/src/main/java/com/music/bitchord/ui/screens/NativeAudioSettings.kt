@@ -31,6 +31,16 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
     var error by remember { mutableStateOf("") }
     var busy by remember { mutableStateOf(false) }
     val scope = rememberCoroutineScope()
+    var login by remember { mutableStateOf(false) }
+    var advanced by remember { mutableStateOf(false) }
+    if (login) {
+        MonochromeLogin(onDismiss = { login = false }) { id ->
+            session = id
+            login = false
+            error = ""
+        }
+        return
+    }
     AlertDialog(
         onDismissRequest = { if (!busy) onDismiss() },
         title = { Text("Native Hi-Res") },
@@ -42,8 +52,20 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
                     Switch(mono, { mono = it }, enabled = !busy)
                 }
                 if (mono) {
-                    AudioField("HTTPS endpoint", endpoint, busy) { endpoint = it }
-                    AudioField("Playback session (optional)", session, busy, true) { session = it }
+                    OutlinedButton(onClick = { login = true }, enabled = !busy) {
+                        Text(if (session.isBlank()) "Sign in with Monochrome" else "Reconnect Monochrome")
+                    }
+                    if (session.isNotBlank()) {
+                        Text(if (session == initial.session) "Playback session saved" else "Session found. Tap Save to use it.")
+                        TextButton(onClick = { session = "" }, enabled = !busy) { Text("Clear playback session") }
+                    }
+                    TextButton(onClick = { advanced = !advanced }) {
+                        Text(if (advanced) "Hide advanced settings" else "Advanced settings")
+                    }
+                    if (advanced) {
+                        AudioField("HTTPS endpoint", endpoint, busy) { endpoint = it }
+                        AudioField("Playback session ID", session, busy, true) { session = it }
+                    }
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                     Text("Qobuz", Modifier.weight(1f))
