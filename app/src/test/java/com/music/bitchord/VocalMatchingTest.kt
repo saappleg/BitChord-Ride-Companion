@@ -39,4 +39,26 @@ class VocalMatchingTest {
         assertNotNull(TrackMatcher.score(studio.copy(title = "Midnight (Inst.)"), request))
         assertNotNull(TrackMatcher.score(studio.copy(albumName = "Instrumentalists"), target))
     }
+
+    @Test fun arianaGrandeVocalWinsOverTheSameLengthInstrumentalSingle() {
+        val title = "we can't be friends (wait for your love)"
+        val vocal = Song("vocal", title, "Ariana Grande", null, durationText = "3:48", albumName = "eternal sunshine")
+        val single = vocal.copy(videoId = "single", albumName = "$title - Single")
+        val variants = listOf(
+            single.copy(title = "$title – instrumental"),
+            single.copy(title = "$title (Instrumental Version)"),
+            single.copy(albumName = "$title - Instrumental Edition"),
+            single.copy(title = Json.decodeFromString<AddonTrack>(
+                """{"title":"$title","version":"instrumental","audioQuality":"HI_RES_LOSSLESS"}"""
+            ).matchingTitle),
+        )
+        for (requested in listOf(title, "We Can’t Be Friends")) {
+            val request = TrackMatcher.Target(requested, "Ariana Grande", 228)
+            assertTrue(TrackMatcher.ranked(variants, request).isEmpty())
+            assertNull(TrackMatcher.bestOfficialAudioForVideo(variants, request))
+            assertEquals(vocal, TrackMatcher.best(variants + vocal, request))
+        }
+        val explicit = TrackMatcher.targetOf(vocal).copy(title = "$title (Instrumental)")
+        assertEquals(variants.first(), TrackMatcher.best(listOf(vocal, variants.first()), explicit))
+    }
 }
