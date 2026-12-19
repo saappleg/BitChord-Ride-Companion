@@ -590,6 +590,12 @@ object AppSettings {
     val hideHomeVideos = MutableStateFlow(false)
 
     /** Home's Top Picks for You shelf. */
+    val homeSource = MutableStateFlow("YouTube")
+    fun setHomeSource(source: String) {
+        homeSource.value = source
+        prefs.edit().putString("home_source", source).apply()
+    }
+
     val hideTopPicks = MutableStateFlow(false)
 
     /**
@@ -1303,6 +1309,7 @@ object AppSettings {
         preferMusicOnly.value = prefs.getBoolean(KEY_PREFER_MUSIC_ONLY, false)
         hideRecents.value = prefs.getBoolean(KEY_HIDE_RECENTS, false)
         hideHomeVideos.value = prefs.getBoolean(KEY_HIDE_HOME_VIDEOS, false)
+        homeSource.value = prefs.getString("home_source", "YouTube") ?: "YouTube"
         hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
         homeSpeedDial.value = prefs.getBoolean(KEY_HOME_SPEED_DIAL, false)
         karaokeFeature.value = prefs.getBoolean(KEY_KARAOKE_FEATURE, false)
