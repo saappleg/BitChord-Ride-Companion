@@ -380,7 +380,6 @@ import com.music.bitchord.data.toGroup
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.ui.screens.HomeScreen
-import com.music.bitchord.ui.screens.MixBrowser
 import com.music.bitchord.ui.screens.rememberSpotifyHome
 import com.music.bitchord.ui.screens.MixesScreen
 import com.music.bitchord.ui.screens.LibraryGridPage
@@ -934,18 +933,13 @@ private fun BitChordApp(
         }
     }
     val selectedFeed = spotifyHome.feed(visibleHomeState)
-    var showMixBrowser by remember(spotifyHome) { mutableStateOf(false) }
-    if (showMixBrowser) MixBrowser(onClose = { showMixBrowser = false }) { id ->
-        showMixBrowser = false
-        viewModel.openDetail(browseId = SPOTIFY_PAGE_PREFIX + id, title = "Spotify mix",
-            subtitle = "Spotify", thumbnailUrl = null, type = BrowseType.PLAYLIST)
-    }
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
     val homeChips by viewModel.homeChips.collectAsStateWithLifecycle()
     val selectedHomeChip by viewModel.selectedHomeChip.collectAsStateWithLifecycle()
     // Hiding the chips mid-chip would strand Home on that category with no
     // chip left to tap back out: back to the whole feed instead.
     LaunchedEffect(hideHomeChips) {
+        if (hideHomeChips) spotifyHome.selected = null
         if (hideHomeChips && viewModel.selectedHomeChip.value != null) viewModel.selectHomeChip(null)
     }
     val homeChipFeed by viewModel.homeChipFeed.collectAsStateWithLifecycle()
@@ -3675,7 +3669,6 @@ private fun BitChordApp(
                                         // property declared in another module.
                                         val browseId = item.browseId
                                         when {
-                                            browseId == "spotify:made-for-you" -> showMixBrowser = true
                                             song != null -> playRadio(
                                                 song,
                                                 QueueSource(shelfTitle, PlaybackSourceType.HOME),
@@ -3705,10 +3698,10 @@ private fun BitChordApp(
                                     contentPadding = listPadding,
                                     onLoadMore = if (spotifyHome.onlySpotify) null else if (selectedHomeChip != null) viewModel::loadMoreHomeChip else viewModel::loadMoreHome,
                                     loadingMore = if (spotifyHome.onlySpotify) false else if (selectedHomeChip != null) homeChipLoadingMore else homeLoadingMore,
-                                    chips = homeChips,
-                                    selectedChip = selectedHomeChip.takeUnless { spotifyHome.onlySpotify },
-                                    onChipSelect = if (hideHomeChips || spotifyHome.onlySpotify) null else { chip ->
-                                        viewModel.selectHomeChip(chip)
+                                    chips = if (spotifyHome.onlySpotify) spotifyHome.chips else homeChips,
+                                    selectedChip = if (spotifyHome.onlySpotify) spotifyHome.selected else selectedHomeChip,
+                                    onChipSelect = if (hideHomeChips) null else { chip ->
+                                        if (spotifyHome.onlySpotify) spotifyHome.selected = chip else viewModel.selectHomeChip(chip)
                                         // The chip row is at the head of the feed; a new feed starts there.
                                         scope.launch { homeListState.scrollToItem(0) }
                                     },

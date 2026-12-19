@@ -13,9 +13,10 @@ import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.viewinterop.AndroidView
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
+import com.music.bitchord.data.stats.ListeningStats
+import com.music.bitchord.data.stats.ReplayPeriod
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.canvas.CANVAS_UA
 import com.music.bitchord.data.canvas.SpotifyToken
@@ -27,14 +28,21 @@ import org.json.JSONArray
 import kotlin.coroutines.resume
 
 private const val HUB = "https://open.spotify.com/genre/0JQ5DAt0tbjZptfcdMSKl3"
-private val playlistPath = Regex("/playlist/([a-zA-Z0-9]{22})(?:/|$)")
 
 internal enum class HomeSource { Spotify, YouTube, Blended }
 
 internal class SpotifyHome(val source: HomeSource, val connected: Boolean) {
     var library by mutableStateOf<List<SpotifyPlaylist>>(emptyList())
-    var mixes by mutableStateOf<List<SpotifyPlaylist>>(emptyList())
-    var refreshing by mutableStateOf(connected && source != HomeSource.YouTube)
+    var live by mutableStateOf<List<SpotifySection>>(emptyList())
+    var replay by mutableStateOf<List<ShelfItem>>(emptyList())
+    var covers by mutableStateOf<Map<String, String>>(emptyMap())
+    var selected by mutableStateOf<HomeChip?>(null)
+    val chips get() = buildList {
+        if (live.isNotEmpty() || replay.isNotEmpty()) add(HomeChip("For You", "personal"))
+        add(HomeChip("Discover", "discover"))
+        if (library.isNotEmpty()) add(HomeChip("Playlists", "library"))
+    }
+    var refreshing by mutableStateOf(false)
     var attempt by mutableIntStateOf(0)
     val onlySpotify get() = source == HomeSource.Spotify
     fun refresh() { if (source != HomeSource.YouTube && connected) attempt++ }
@@ -43,53 +51,67 @@ internal class SpotifyHome(val source: HomeSource, val connected: Boolean) {
     fun feed(youtube: UiState<List<HomeShelf>>): UiState<List<HomeShelf>> {
         if (source == HomeSource.YouTube) return youtube
         if (!connected) return if (onlySpotify) UiState.Error("Connect Spotify in Library, then retry.") else youtube
-        return remember(source, youtube, library, mixes, refreshing) {
-            val ids = mixes.mapTo(hashSetOf()) { it.id }
-            fun SpotifyPlaylist.card() = ShelfItem(name, owner ?: "Spotify", imageUrl, null, SPOTIFY_PAGE_PREFIX + id)
-            val shelves = buildList {
-                if (mixes.isNotEmpty()) add(HomeShelf("Made For You · Spotify", mixes.map { it.card() }))
-                if (mixes.isEmpty() && !refreshing) {
-                    add(HomeShelf("Made For You · Spotify", listOf(
-                        ShelfItem("Browse Made For You", "Open Spotify mixes", library.firstOrNull()?.imageUrl,
-                            null, "spotify:made-for-you")
-                    )))
-                }
-                val saved = library.filterNot { it.id in ids }
-                if (saved.isNotEmpty()) add(HomeShelf("Your Spotify Library", saved.map { it.card() }))
-            }
-            if (onlySpotify) return@remember if (shelves.isEmpty() && refreshing) UiState.Loading else UiState.Success(shelves)
-            if (shelves.isEmpty()) return@remember youtube
-            val other = (youtube as? UiState.Success)?.data.orEmpty()
-            UiState.Success(shelves.take(1) + other.take(1) + shelves.drop(1) + other.drop(1))
+        val category = selected?.params
+        val shelves = remember(live, library, replay, covers, category) {
+            spotifyRows(live, library, replay, covers, category)
+        }
+        if (onlySpotify) return UiState.Success(shelves)
+        return remember(shelves, youtube) {
+            UiState.Success(blendRows(shelves, (youtube as? UiState.Success)?.data.orEmpty()))
         }
     }
 }
+
+private val coverCache = mutableMapOf<String, String>()
 
 @Composable
 internal fun rememberSpotifyHome(): SpotifyHome {
     val context = LocalContext.current
     val source by AppSettings.homeSource.collectAsStateWithLifecycle()
     val account by AppSettings.spotifySpdcToken.collectAsStateWithLifecycle()
+    val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
     val state = remember(source, account) {
         SpotifyHome(HomeSource.entries.firstOrNull { it.name == source } ?: HomeSource.YouTube, account.isNotBlank())
     }
+    LaunchedEffect(state, state.attempt, hideRecents) {
+        if (!state.connected || !state.onlySpotify || hideRecents) {
+            state.replay = emptyList()
+        } else {
+            state.replay = runCatching {
+                ListeningStats.summary(ReplayPeriod.THIS_WEEK).songs.map { it.song }
+                    .filter { !it.isPodcast && it.videoId.isNotBlank() }.take(16)
+                    .map { ShelfItem(it.title, it.artist, it.thumbnailUrl, it.videoId, null) }
+            }.getOrDefault(emptyList())
+        }
+    }
     LaunchedEffect(state, state.attempt) {
         if (!state.connected || state.source == HomeSource.YouTube) return@LaunchedEffect
-        state.refreshing = true
+        state.refreshing = state.attempt > 0
         try {
             supervisorScope {
+                launch { runCatching { SpotifyLibrary.playlists() }.onSuccess { state.library = it } }
                 launch {
-                    runCatching { SpotifyLibrary.playlists() }.onSuccess { state.library = it }
+                    state.covers = coverCache.toMap()
+                    editorialRows.flatMap { it.playlists }.filterNot { it.id in coverCache }.chunked(3).forEach { batch ->
+                        batch.map { playlist -> async {
+                            runCatching { SpotifyLibrary.cover(playlist.id) }.getOrNull()?.let { coverCache[playlist.id] = it }
+                        } }.awaitAll()
+                        state.covers = coverCache.toMap()
+                    }
                 }
                 launch {
-                    runCatching {
-                        // Let the existing login finish setting up the Spotify web session.
-                        if (SpotifyToken.accessToken() != null) readMixes(context) else emptyList()
-                    }.onSuccess { state.mixes = it }
+                    if (runCatching { SpotifyToken.accessToken() }.getOrNull() == null) return@launch
+                    val hub = runCatching { readSpotifyPage(context, true) }.getOrDefault(emptyList())
+                    if (hub.isNotEmpty()) state.live = hub
+                    val home = runCatching { readSpotifyPage(context, false) }.getOrDefault(emptyList())
+                    if (home.isNotEmpty()) state.live = (hub + home).groupBy { it.title }.map { (title, rows) ->
+                        SpotifySection(title, rows.flatMap { it.playlists })
+                    }
                 }
             }
         } finally {
             state.refreshing = false
+            if (state.chips.none { it == state.selected }) state.selected = null
         }
     }
     return state
@@ -133,96 +155,127 @@ internal fun HomeSourceSetting() {
     )
 }
 
-@Composable
-internal fun MixBrowser(onClose: () -> Unit, open: (String) -> Unit) {
-    Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
-        Surface(Modifier.fillMaxSize()) {
-            Column(Modifier.systemBarsPadding()) {
-                TextButton(onClick = onClose) { Text("Close") }
-                AndroidView(
-                    factory = { context -> hubView(context, open) },
-                    modifier = Modifier.fillMaxSize(),
-                    onRelease = { it.destroy() },
-                )
-            }
-        }
+// Spotify's cards are virtualized. Collect playlist metadata from the page's own
+// Home and Browse sections, including cards outside the visible carousel.
+private val collectSections = """
+(() => {
+  if (location.origin !== 'https://open.spotify.com' || window.__bcRows) return;
+  const rows = window.__bcRows = [];
+  const record = window.__bcRecord = (heading, id, name, image) => {
+    if (!name || !/^[a-zA-Z0-9]{22}$/.test(id) || rows.length >= 180) return;
+    const existing = rows.find(r => r[1] === id);
+    if (existing) { if (!existing[3] && image) existing[3] = image; return; }
+    rows.push([heading || '', id, name, image || '']);
+  };
+  function visit(node, title, depth) {
+    if (!node || typeof node !== 'object' || depth > 16) return;
+    if (Array.isArray(node)) { node.forEach(n => visit(n, title, depth+1)); return; }
+    if (node.uri?.startsWith?.('spotify:playlist:') && node.name) {
+      const sources = node.images?.items?.[0]?.sources || node.images?.[0]?.sources || [];
+      record(title, node.uri.split(':')[2], node.name, sources[0]?.url);
+      return;
     }
-}
-
-@SuppressLint("SetJavaScriptEnabled")
-private fun hubView(context: Context, open: ((String) -> Unit)? = null) = WebView(context).apply {
-    settings.javaScriptEnabled = true
-    settings.domStorageEnabled = true
-    settings.userAgentString = CANVAS_UA
-    settings.allowFileAccess = false
-    settings.allowContentAccess = false
-    settings.mediaPlaybackRequiresUserGesture = true
-    webViewClient = object : WebViewClient() {
-        override fun doUpdateVisitedHistory(view: WebView, url: String?, isReload: Boolean) {
-            val uri = android.net.Uri.parse(url ?: return)
-            if (uri.scheme == "https" && uri.host == "open.spotify.com") {
-                playlistPath.find(uri.path.orEmpty())?.let { open?.invoke(it.groupValues[1]) }
-            }
-        }
-        override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-            val uri = request.url
-            if (uri.scheme != "https" || uri.host != "open.spotify.com") return true
-            val id = playlistPath.find(uri.path.orEmpty())?.groupValues?.get(1) ?: return false
-            open?.invoke(id)
-            return true
-        }
-    }
-    loadUrl(HUB)
-}
-
-// The personalized hub is separate from libraryV3. Read only playlist links and
-// artwork in its main content, excluding the web player's saved-library sidebar.
-private val cards = """
-    (() => {
-      if (location.origin !== 'https://open.spotify.com' || !location.pathname.includes('/genre/')) return [];
-      const main = document.querySelector('main, [role="main"]');
-      if (!main) return [];
-      const links = Array.from(main.querySelectorAll('a[href*="/playlist/"]'));
-      const result = links.map(a => {
-        const card = a.closest('[data-testid="card-container"],[data-encore-id="card"],article') || a.parentElement;
-        const img = card.querySelector('img');
-        const title = a.innerText || a.getAttribute('aria-label') || card.getAttribute('aria-label') ||
-          card.querySelector('[data-encore-id="cardTitle"]')?.textContent || img?.alt || card.innerText;
-        return [a.pathname,(title || '').trim().split('\n')[0],img?.currentSrc || img?.src || ''];
-      });
-      if (links.length) links[links.length-1].scrollIntoView({block:'start'});
-      return result;
-    })()
+    const label = node.title?.text || node.title?.transformedLabel || node.heading?.text ||
+      (typeof node.title === 'string' ? node.title : title);
+    Object.values(node).forEach(n => visit(n, label, depth+1));
+  }
+  const original = window.fetch;
+  window.fetch = async function(...args) {
+    const response = await original.apply(this, args);
+    try {
+      if (new URL(response.url).hostname === 'api-partner.spotify.com') {
+        response.clone().json().then(body => {
+          for (const [key, value] of Object.entries(body.data || {})) {
+            if (/^(home|browse|genre)/i.test(key)) visit(value, '', 0);
+          }
+        }).catch(() => {});
+      }
+    } catch (_) {}
+    return response;
+  };
+})()
 """.trimIndent()
 
-private suspend fun readMixes(context: Context): List<SpotifyPlaylist> = withContext(Dispatchers.Main) {
-    val found = linkedMapOf<String, SpotifyPlaylist>()
-    val view = hubView(context)
+private val cards = """
+(() => {
+  if (location.origin !== 'https://open.spotify.com' || !window.__bcRows) return [];
+  const main = document.querySelector('main, [role="main"], .main-view-container');
+  if (main) {
+    const links = main.querySelectorAll('a[href*="/playlist/"]');
+    for (const a of links) {
+      const card = a.closest('[data-testid="card-container"],[data-encore-id="card"],article') || a.parentElement;
+      const img = card.querySelector('img');
+      const title = a.innerText || a.getAttribute('aria-label') || card.getAttribute('aria-label') ||
+        card.querySelector('[data-encore-id="cardTitle"]')?.textContent || img?.alt || card.innerText;
+      const heading = a.closest('section,[role="region"]')?.querySelector('h2,h3')?.innerText;
+      window.__bcRecord(heading, a.pathname.split('/playlist/')[1].split('/')[0],
+        (title || '').trim().split('\n')[0], img?.currentSrc || img?.src);
+    }
+    main.querySelectorAll('section').item(window.__bcScroll || 0)?.scrollIntoView();
+    window.__bcScroll = (window.__bcScroll || 0) + 1;
+  }
+  return window.__bcRows;
+})()
+""".trimIndent()
+
+@SuppressLint("SetJavaScriptEnabled")
+private suspend fun readSpotifyPage(context: Context, hub: Boolean): List<SpotifySection> {
+    val view = WebView(context)
     try {
+        view.settings.apply {
+            javaScriptEnabled = true
+            domStorageEnabled = true
+            userAgentString = CANVAS_UA
+            allowFileAccess = false
+            allowContentAccess = false
+            mediaPlaybackRequiresUserGesture = true
+        }
+        view.webViewClient = object : WebViewClient() {
+            override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                request.url.scheme != "https" || request.url.host != "open.spotify.com"
+
+            override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                view.evaluateJavascript(collectSections, null)
+            }
+            override fun onPageFinished(view: WebView, url: String?) {
+                view.evaluateJavascript(collectSections, null)
+            }
+        }
+        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+            WebViewCompat.addDocumentStartJavaScript(view, collectSections, setOf("https://open.spotify.com"))
+        }
         view.measure(android.view.View.MeasureSpec.makeMeasureSpec(1440, android.view.View.MeasureSpec.EXACTLY),
             android.view.View.MeasureSpec.makeMeasureSpec(2400, android.view.View.MeasureSpec.EXACTLY))
         view.layout(0, 0, 1440, 2400)
-        withTimeoutOrNull(18000L) {
-            var stable = 0
+        view.loadUrl(if (hub) HUB else "https://open.spotify.com/")
+        val found = linkedMapOf<String, Pair<String, SpotifyPlaylist>>()
+        var stable = 0
+        withTimeoutOrNull(14000L) {
             while (stable < 4) {
-                delay(750)
-                val before = found.size
+                delay(700)
                 val result = suspendCancellableCoroutine<String> { continuation ->
                     view.evaluateJavascript(cards) { if (continuation.isActive) continuation.resume(it ?: "[]") }
                 }
                 if (!result.startsWith("[")) continue
                 val links = JSONArray(result)
+                val before = found.size
                 for (i in 0 until links.length()) {
                     val link = links.optJSONArray(i) ?: continue
-                    val id = playlistPath.find(link.optString(0))?.groupValues?.get(1) ?: continue
-                    val title = link.optString(1).takeIf { it.isNotBlank() } ?: continue
-                    val image = link.optString(2).takeIf { it.startsWith("https://") }
-                    if (found[id]?.imageUrl == null) found[id] = SpotifyPlaylist(id, title, "Spotify", image)
+                    val id = link.optString(1).takeIf { it.length == 22 && it.all(Char::isLetterOrDigit) } ?: continue
+                    val title = link.optString(2).trim().takeIf { it.isNotEmpty() } ?: continue
+                    val image = link.optString(3).takeIf { it.startsWith("https://") }
+                    val label = link.optString(0).trim().take(80)
+                    val heading = when {
+                        hub -> "Made For You"
+                        label.isBlank() -> "Recommended on Spotify"
+                        else -> label
+                    }
+                    found[id] = heading to SpotifyPlaylist(id, title, "Spotify", image)
                 }
                 stable = if (found.isNotEmpty() && before == found.size) stable + 1 else 0
             }
         }
-        found.values.toList()
+        return found.values.groupBy({ it.first }, { it.second }).map { SpotifySection(it.key, it.value.take(24)) }.take(10)
     } finally {
         view.stopLoading()
         view.destroy()
