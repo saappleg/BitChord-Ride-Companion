@@ -3,6 +3,8 @@ package com.music.bitchord.data.sources
 import android.content.Context
 import android.content.SharedPreferences
 import com.music.bitchord.auth.EncryptedPrefs
+import com.music.bitchord.data.TrackLog
+import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.model.Song
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.settings.AudioQuality
@@ -55,9 +57,23 @@ internal object NativeHiFi {
         else -> null
     }
 
+    internal fun providers(
+        config: Config, direct: Boolean, quality: AudioQuality, inParty: Boolean, servedBy: String? = null
+    ): List<String> {
+        if (!direct || quality != AudioQuality.LOSSLESS || inParty) return emptyList()
+        return buildList {
+            if (config.qobuz && servedBy != QOBUZ) add(QOBUZ)
+            if (config.mono && servedBy != MONO) add(MONO)
+        }
+    }
+
+    private fun active(quality: AudioQuality, servedBy: String? = null) =
+        providers(config.value, AppSettings.directSourceStream.value, quality, ListenTogether.state.value.inParty, servedBy)
+
+    fun available() = active(AppSettings.effectiveAudioQuality).isNotEmpty()
+
     fun enabled(id: String, quality: AudioQuality = AppSettings.effectiveAudioQuality): Boolean =
-        quality == AudioQuality.LOSSLESS && AppSettings.directSourceStream.value &&
-            (if (id == QOBUZ) config.value.qobuz else config.value.mono)
+        id in active(quality)
 
     private fun JsonObject.text(key: String) = (get(key) as? JsonPrimitive)?.contentOrNull
     private fun JsonObject.obj(key: String) = get(key) as? JsonObject
@@ -74,7 +90,10 @@ internal object NativeHiFi {
         }
         return runCatching {
             (if (auth == null) http else authHttp).newCall(request.url(address.build()).build()).execute().use { response ->
-                if (!response.isSuccessful) return@use null
+                if (!response.isSuccessful) {
+                    TrackLog.d("BitChord", "Native catalogue request failed (HTTP ${response.code})")
+                    return@use null
+                }
                 if (response.header("Content-Type").orEmpty().startsWith("audio/")) {
                     return@use buildJsonObject { put("url", response.request.url.toString()) }
                 }
@@ -93,14 +112,14 @@ internal object NativeHiFi {
         return !user.text("id").isNullOrBlank() || !user.obj("user")?.text("id").isNullOrBlank()
     }
 
-    private data class Hit(val provider: String, val id: String, val seconds: Int?, val score: Int, val hires: Boolean)
-    private fun rows(root: JsonElement?): JsonArray? {
-        if (root is JsonArray) return root
+    internal data class Hit(val provider: String, val id: String, val seconds: Int?, val score: Int, val hires: Boolean)
+    internal fun rows(root: JsonElement?): JsonArray? {
+        if (root is JsonArray) return root.takeIf { it.isNotEmpty() }
         val obj = root as? JsonObject ?: return null
-        return rows(obj["tracks"]) ?: rows(obj["items"]) ?: rows(obj["data"])
+        return rows(obj["tracks"]) ?: rows(obj["items"]) ?: rows(obj["data"]) ?: rows(obj["topResults"])
     }
 
-    private fun search(provider: String, c: Config, target: TrackMatcher.Target): List<Hit> {
+    private fun search(provider: String, c: Config, target: TrackMatcher.Target, slack: Int): List<Hit> {
         val query = TrackMatcher.queries(target).firstOrNull() ?: return emptyList()
         val list = if (provider == QOBUZ) {
             rows(get("$API/track/search", mapOf("query" to query, "limit" to "25"), c))
@@ -108,9 +127,14 @@ internal object NativeHiFi {
             rows(get("${c.endpoint}/search", mapOf("q" to query)))
                 ?: rows(get("${c.endpoint}/search/", mapOf("s" to query)))
         }
+        return matches(list, provider, target, slack)
+    }
+
+    internal fun matches(list: JsonArray?, provider: String, target: TrackMatcher.Target, slack: Int): List<Hit> {
         return list.orEmpty().take(40).mapNotNull { element ->
             val row = element as? JsonObject ?: return@mapNotNull null
-            val id = row.text("id") ?: row.text("trackId") ?: return@mapNotNull null
+            if (row.text("playable") == "false") return@mapNotNull null
+            val id = row.text("trackId") ?: row.text("id") ?: return@mapNotNull null
             val album = row.obj("album")
             val artist = row.obj("performer")?.text("name") ?: row.obj("artist")?.text("name")
                 ?: (row["artistNames"] as? JsonArray)?.firstOrNull()?.let { (it as? JsonPrimitive)?.contentOrNull }
@@ -120,7 +144,7 @@ internal object NativeHiFi {
             val seconds = row.text("duration")?.toDoubleOrNull()?.let { if (it > 1000) it / 1000 else it }
                 ?.toInt()?.takeIf { it > 0 }
             val wanted = target.durationSec
-            if (wanted != null && (seconds == null || abs(seconds - wanted) > 5)) return@mapNotNull null
+            if (wanted != null && (seconds == null || abs(seconds - wanted) > slack)) return@mapNotNull null
             val title = row.text("title") ?: return@mapNotNull null
             val labelled = catalogueTitle(
                 title, listOf(row["version"], row["versionTitle"], row["version_title"], row["subtitle"],
@@ -174,17 +198,17 @@ internal object NativeHiFi {
             if (c.session.isNotBlank()) {
                 val conductor = "https://conductor.monochrome.st/v2/play".toHttpUrl().newBuilder()
                     .addPathSegment(id).addQueryParameter("q", "lossless").addQueryParameter("s", c.session).build()
-                val request = Request.Builder().url(conductor).header("Origin", "https://monochrome.st")
+                val request = Request.Builder().url(conductor).header("Accept", "application/json").header("Origin", "https://monochrome.st")
                     .header("Referer", "https://monochrome.st/").build()
                 val location = runCatching {
                     http.newCall(request).execute().use { response ->
                         if (!response.isSuccessful) return@use null
-                        if (response.request.url != conductor && response.header("Content-Type").orEmpty().startsWith("audio/")) {
-                            return@use response.request.url.toString()
+                        val type = response.header("Content-Type").orEmpty()
+                        if (type.startsWith("audio/") || type.startsWith("application/octet-stream")) {
+                            // Never hand a URL containing the session ID to the media cache or logs.
+                            return@use response.request.url.takeIf { it != conductor && it.queryParameter("s") == null }?.toString()
                         }
-                        val root = Json.parseToJsonElement(response.peekBody(65536).string()) as? JsonObject
-                        val data = root?.obj("data") ?: root
-                        data?.text("url") ?: data?.text("OriginalTrackUrl")
+                        streamLocation(Json.parseToJsonElement(response.peekBody(65536).string()))
                     }
                 }.getOrNull()
                 verified(location, hit)?.let { return it }
@@ -196,11 +220,7 @@ internal object NativeHiFi {
                     val params = mutableMapOf("quality" to quality)
                     if (path != encoded.toString()) params["id"] = id
                     val result = get(path, params)
-                    val root = (result as? JsonObject) ?: ((result as? JsonArray)?.firstOrNull() as? JsonObject) ?: continue
-                    val data = root.obj("data") ?: root
-                    val url = listOf("OriginalTrackUrl", "url", "streamUrl", "stream_url").firstNotNullOfOrNull {
-                        data.text(it) ?: root.text(it)
-                    }
+                    val url = streamLocation(result)
                     verified(url, hit)?.let { return it }
                 }
             }
@@ -208,17 +228,36 @@ internal object NativeHiFi {
         return null
     }
 
-    suspend fun resolve(target: TrackMatcher.Target): SourceStream? = coroutineScope {
+    internal fun streamLocation(result: JsonElement?): String? {
+        val root = (result as? JsonObject) ?: ((result as? JsonArray)?.firstOrNull() as? JsonObject) ?: return null
+        val data = root.obj("data") ?: root
+        return listOf("OriginalTrackUrl", "url", "streamUrl", "stream_url").firstNotNullOfOrNull {
+            data.text(it)?.takeIf(String::isNotBlank) ?: root.text(it)?.takeIf(String::isNotBlank)
+        }
+    }
+
+    suspend fun resolve(
+        target: TrackMatcher.Target, servedBy: String? = null, slack: Int = 5
+    ): SourceStream? = coroutineScope {
         if (target.isVideo || target.artist.isBlank() || target.title.isBlank()) return@coroutineScope null
         val c = config.value
-        val hits = listOf(QOBUZ, MONO).filter { enabled(it) }.map { id ->
-            async(Dispatchers.IO) { runCatching { search(id, c, target) }.getOrDefault(emptyList()) }
+        val providers = active(AppSettings.effectiveAudioQuality, servedBy)
+        val hits = providers.map { id ->
+            async(Dispatchers.IO) {
+                runCatching { search(id, c, target, slack) }.getOrDefault(emptyList()).also {
+                    TrackLog.d("BitChord", "${name(id)}: ${it.size} matching catalogue tracks")
+                }
+            }
         }.awaitAll().flatten().sortedWith(compareByDescending<Hit> { it.score }.thenByDescending { it.hires })
         for (hit in hits.distinctBy { it.provider }) {
             ensureActive()
             if (config.value !== c || !enabled(hit.provider)) return@coroutineScope null
             val result = withContext(Dispatchers.IO) { runCatching { stream(hit, c) }.getOrNull() }
-            if (result != null && config.value === c && enabled(hit.provider)) return@coroutineScope result
+            if (result != null && config.value === c && enabled(hit.provider)) {
+                TrackLog.d("BitChord", "${name(hit.provider)}: verified ${result.format.summary}")
+                return@coroutineScope result
+            }
+            TrackLog.d("BitChord", "${name(hit.provider)}: no verified FLAC for matched track")
         }
         null
     }

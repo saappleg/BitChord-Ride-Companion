@@ -441,7 +441,7 @@ object SourceResolver {
     ): SourceStream? = coroutineScope {
         if (target.title.isBlank() || target.isVideo) return@coroutineScope null
         val addons = directAddons()
-        val native = NativeHiFi.enabled(NativeHiFi.MONO) || NativeHiFi.enabled(NativeHiFi.QOBUZ)
+        val native = NativeHiFi.available()
         if (!native && addons.isEmpty()) return@coroutineScope null
         // Never allowed to fail: a child of this scope that throws takes the
         // addon search down with it, and a missing runtime is not worth that.
@@ -607,6 +607,13 @@ object SourceResolver {
         servedBy: String? = null,
     ): SourceStream? {
         if (target.title.isBlank() || target.durationSec == null || target.isVideo) return null
+        // Native providers live outside SourceRegistry. A native-only installation
+        // must get the same retry as an add-on after a YouTube fallback.
+        if (NativeHiFi.available() && playing?.isDolbyAtmos != true) {
+            val slack = upgradeSlackSec()
+            val native = NativeHiFi.resolve(target, servedBy, slack)
+            if (native != null && acceptNativeUpgrade(native, target.durationSec, slack, playing)) return native
+        }
         val request = requestForNow()
         val active = SourceRegistry.activeForPlayback()
         val youtube = active.firstOrNull { it.kind == SourceKind.YOUTUBE } ?: return null
@@ -666,6 +673,10 @@ object SourceResolver {
         TrackLog.d(TAG, "upgrade found: '${target.title}' at ${chosen.format.summary} from ${source.displayName}")
         return chosen
     }
+
+    internal fun acceptNativeUpgrade(
+        stream: SourceStream, expected: Int?, slack: Int, playing: StreamFormat?
+    ): Boolean = sameRecordingAs(stream.durationSec, expected, slack) && worthSwapping(stream.format, playing)
 
     /**
      * The copy of a track about to be downloaded that is worth keeping over
@@ -1019,7 +1030,7 @@ object SourceResolver {
      * a YouTube id before anyone has asked a source for it.
      */
     fun canSubstituteForYouTube(): Boolean =
-        SourceRegistry.activeForPlayback().indexOfFirst { it.kind == SourceKind.YOUTUBE } > 0
+        NativeHiFi.available() || SourceRegistry.activeForPlayback().indexOfFirst { it.kind == SourceKind.YOUTUBE } > 0
 
     /**
      * The sources ranked above [configId], in order.

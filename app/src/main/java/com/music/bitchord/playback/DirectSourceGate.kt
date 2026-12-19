@@ -84,7 +84,7 @@ object DirectSourceGate {
      */
     fun isActive(): Boolean =
         AppSettings.directSourceStream.value && !ListenTogether.state.value.inParty &&
-            (NativeHiFi.enabled(NativeHiFi.QOBUZ) || NativeHiFi.enabled(NativeHiFi.MONO) ||
+            (NativeHiFi.available() ||
                 SourceResolver.directAddons().isNotEmpty())
 
     private data class Open(val playing: Set<String>, val next: String?)

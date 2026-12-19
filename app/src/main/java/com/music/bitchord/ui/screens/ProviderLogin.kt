@@ -2,6 +2,9 @@ package com.music.bitchord.ui.screens
 
 import android.annotation.SuppressLint
 import android.view.ViewGroup
+import androidx.core.view.doOnLayout
+import androidx.webkit.WebViewCompat
+import androidx.webkit.WebViewFeature
 import android.webkit.CookieManager
 import android.webkit.WebResourceError
 import android.webkit.WebResourceResponse
@@ -65,6 +68,11 @@ internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (St
     var browser by remember { mutableStateOf<WebView?>(null) }
     var host by remember { mutableStateOf(origin) }
     var message by remember { mutableStateOf(if (qobuz) "Sign in, then tap Use session to link your Qobuz account." else "Sign in, then tap Use session. Start a song if needed.") }
+    fun fitLogin(view: WebView) {
+        if (!qobuz || view !== browser || !isProviderPage(view.url, origin)) return
+        val density = view.resources.displayMetrics.density
+        view.evaluateJavascript(qobuzViewport((view.width / density).toInt(), (view.height / density).toInt()), null)
+    }
     LaunchedEffect(browser, attempt) {
         val view = browser ?: return@LaunchedEffect
         delay(18000)
@@ -80,6 +88,7 @@ internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (St
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
                     TextButton(onClick = { issue = null; progress = 0; attempt++ }) { Text("Reload") }
+                    if (qobuz) TextButton(onClick = { browser?.let(::fitLogin) }) { Text("Fit") }
                     TextButton(onClick = {
                         val view = browser ?: return@TextButton
                         if (!isProviderPage(view.url, origin)) {
@@ -111,7 +120,14 @@ internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (St
                                 )
                                 browser = this
                                 settings.useWideViewPort = true
-                                settings.loadWithOverviewMode = true
+                                settings.loadWithOverviewMode = !qobuz
+                                if (qobuz) {
+                                    settings.userAgentString = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+                                        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+                                    settings.setSupportZoom(true)
+                                    settings.builtInZoomControls = true
+                                    settings.displayZoomControls = false
+                                }
                                 CookieManager.getInstance().apply {
                                     setAcceptCookie(true)
                                     setAcceptThirdPartyCookies(this@applyWebView, true)
@@ -135,6 +151,10 @@ internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (St
                                         issue = null
                                         host = url?.toHttpUrlOrNull()?.host.orEmpty()
                                     }
+                                    override fun onPageFinished(view: WebView, url: String?) {
+                                        fitLogin(view)
+                                    }
+
                                     override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
                                         if (browser === view && request.isForMainFrame) {
                                             issue = "Page failed to load (network error ${error.errorCode}). Check your connection and reload."
@@ -146,7 +166,25 @@ internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (St
                                         }
                                     }
                                 }
-                                post { if (browser === this) loadUrl(startUrl) }
+                                doOnLayout {
+                                    if (browser !== this) return@doOnLayout
+                                    if (qobuz) {
+                                        val density = resources.displayMetrics.density
+                                        val viewport = qobuzViewport((width / density).toInt(), (height / density).toInt())
+                                        if (WebViewFeature.isFeatureSupported(WebViewFeature.DOCUMENT_START_SCRIPT)) {
+                                            WebViewCompat.addDocumentStartJavaScript(
+                                                this, "document.addEventListener('DOMContentLoaded', () => { " +
+                                                    viewport + " }, {once:true});", setOf("https://play.qobuz.com")
+                                            )
+                                        }
+                                        // Refit after a width change, including split screen. An IME
+                                        // height change alone must not reset the user's pinch zoom.
+                                        addOnLayoutChangeListener { _, l, _, r, _, oldL, _, oldR, _ ->
+                                            if (r - l != oldR - oldL) fitLogin(this)
+                                        }
+                                    }
+                                    loadUrl(startUrl)
+                                }
                             }
                         },
                         onRelease = { if (browser === it) browser = null; it.stopLoading(); it.destroy() }
