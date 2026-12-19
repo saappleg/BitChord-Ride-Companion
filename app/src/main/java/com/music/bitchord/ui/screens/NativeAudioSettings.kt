@@ -11,6 +11,7 @@ import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.sources.NativeHiFi
+import com.music.bitchord.data.sources.SourceRegistry
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -33,11 +34,13 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
     val scope = rememberCoroutineScope()
     var login by remember { mutableStateOf<String?>(null) }
     var manual by remember { mutableStateOf(false) }
+    val priorBridge = remember { SourceRegistry.duplicateOf(QOBUZ_BRIDGE)?.takeIf { it.enabled } }
+    var bridge by remember { mutableStateOf(priorBridge != null) }
     var advanced by remember { mutableStateOf(false) }
     if (login != null) {
         ProviderLogin(login == "qobuz", onDismiss = { login = null }) { id ->
             if (login == "qobuz") {
-                val account = qobuzInput(id) ?: return@ProviderLogin
+                val account = qobuzWebAccount(id) ?: return@ProviderLogin
                 token = account.token
                 if (appId.isBlank()) appId = account.appId.orEmpty()
                 password = ""
@@ -76,10 +79,16 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
                     }
                 }
                 Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                    Text("Qobuz", Modifier.weight(1f))
+                    Text("Qobuz · native", Modifier.weight(1f))
                     Switch(qobuz, { qobuz = it }, enabled = !busy)
                 }
                 if (qobuz) {
+                    Text("Browser sign-in supplies your user session. Native playback also needs your authorized app ID and secret.")
+                    if (token.isNotBlank() && (secret.isBlank() || appId.isBlank())) {
+                        Text("Missing " + listOfNotNull("app ID".takeIf { appId.isBlank() },
+                            "app secret".takeIf { secret.isBlank() }).joinToString(" and ") +
+                            ". Enter credentials below or switch to the local bridge.", color = MaterialTheme.colorScheme.error)
+                    }
                     OutlinedButton(onClick = { login = "qobuz" }, enabled = !busy) {
                         Text(if (token.isBlank()) "Sign in with Qobuz" else "Reconnect Qobuz")
                     }
@@ -88,7 +97,7 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
                         AudioField("Qobuz email", email, busy) { email = it }
                         AudioField("Password (never saved)", password, busy, true) { password = it }
                     } else {
-                        Text(if (token == initial.token) "Qobuz token saved" else "Token entered. Tap Save to use it.")
+                        Text(if (token == initial.token) "Qobuz token saved" else "User session entered. Save to verify the account.")
                         TextButton(onClick = { token = ""; password = "" }, enabled = !busy) { Text("Clear Qobuz token") }
                     }
                     TextButton(onClick = { manual = !manual }) {
@@ -98,9 +107,25 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
                         Text("Native playback requires an authorized Qobuz app ID and secret. You can paste a user token or account JSON.")
                         AudioField("Qobuz app ID", appId, busy) { appId = it }
                         AudioField("Qobuz app secret", secret, busy, true) { secret = it }
-                        AudioField("User auth token", token, busy, true) { token = it }
+                        AudioField("User token or credentials JSON", token, busy, true) {
+                            val imported = qobuzInput(it)
+                            if (imported?.appSecret != null && imported.appId != null) {
+                                appId = imported.appId
+                                secret = imported.appSecret
+                                token = imported.token
+                            } else token = it
+                        }
                     }
                 }
+                Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
+                    Text("Qobuz via Hi-Fi Bridge", Modifier.weight(1f))
+                    Switch(bridge, {
+                        bridge = it
+                        if (it && !initial.qobuz) qobuz = false
+                        error = ""
+                    }, enabled = !busy)
+                }
+                if (bridge) Text("Use the signed-in bridge on this phone at port 8765. Keep the bridge running for playback. Manage this add-on here or in Sources.")
                 if (initial.mono || initial.qobuz) Text("Turning a provider off and saving removes its credentials.")
                 if (error.isNotBlank()) Text(error, color = MaterialTheme.colorScheme.error)
             }
@@ -108,6 +133,8 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
         dismissButton = { TextButton(onClick = onDismiss, enabled = !busy) { Text("Cancel") } },
         confirmButton = {
             TextButton(enabled = !busy, onClick = {
+                val useBridge = bridge && priorBridge == null
+                val nativeQobuz = qobuz
                 val playbackId = monoInput(session)
                 val account = qobuzInput(token)
                 val key = appId.trim().ifBlank { account?.appId.orEmpty() }
@@ -118,27 +145,49 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
                 } else if (mono && playbackId == null) {
                     advanced = true
                     error = "Check the Monochrome session ID or playback URL."
-                } else if (qobuz && (account == null || key.isBlank() || secret.isBlank() ||
+                } else if (nativeQobuz && (account == null || key.isBlank() || secret.isBlank() ||
                     (token.isBlank() && (email.isBlank() || password.isEmpty())))) {
                     manual = true
                     error = "Enter your Qobuz app ID and secret, plus a token or email and password."
                 } else {
                     busy = true
                     scope.launch {
-                        val auth = if (qobuz && token.isBlank()) withContext(Dispatchers.IO) {
+                        val auth = if (nativeQobuz && token.isBlank()) withContext(Dispatchers.IO) {
                             NativeHiFi.login(key, email.trim(), password)
                         } else account?.token
-                        if (qobuz && auth.isNullOrBlank()) {
+                        if (nativeQobuz && auth.isNullOrBlank()) {
                             error = "Qobuz sign-in failed. Check your account and app ID."
                         } else {
                             val config = NativeHiFi.Config(
                                 if (mono) endpoint.trim().trimEnd('/') else "", if (mono) playbackId.orEmpty() else "",
-                                if (qobuz) key else "", if (qobuz) secret.trim() else "",
-                                if (qobuz) auth.orEmpty() else ""
+                                if (nativeQobuz) key else "", if (nativeQobuz) secret.trim() else "",
+                                if (nativeQobuz) auth.orEmpty() else ""
                             )
+                            val changed = config.token != initial.token || config.appId != initial.appId || config.secret != initial.secret
+                            if (nativeQobuz && changed && !withContext(Dispatchers.IO) {
+                                    runCatching { NativeHiFi.validAccount(config) }.getOrDefault(false)
+                                }) {
+                                error = "Could not verify the Qobuz account. Check the connection, app ID and session. No settings changed."
+                                busy = false
+                                return@launch
+                            }
+                            val addon = if (useBridge) withContext(Dispatchers.IO) {
+                                runCatching { localQobuzBridge() }.getOrNull()
+                            } else null
+                            if (useBridge && addon == null) {
+                                error = "Qobuz is unavailable on the local bridge. Start it and check Qobuz sign-in."
+                                busy = false
+                                return@launch
+                            }
                             val saved = withContext(Dispatchers.IO) { runCatching { NativeHiFi.save(config) }.getOrDefault(false) }
                             if (saved) {
-                                if (mono || qobuz) AppSettings.setDirectSourceStream(true)
+                                if (addon != null) {
+                                    val existing = SourceRegistry.duplicateOf(addon.baseUrl)
+                                    if (existing == null) SourceRegistry.add(addon)
+                                    else SourceRegistry.setEnabled(existing.id, true)
+                                }
+                                if (!bridge && priorBridge != null) SourceRegistry.setEnabled(priorBridge.id, false)
+                                if (mono || qobuz || bridge) AppSettings.setDirectSourceStream(true)
                                 onDismiss()
                             } else error = "Encrypted storage unavailable. Settings were not saved."
                         }

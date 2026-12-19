@@ -571,7 +571,9 @@ fun SettingsScreen(
                     )
                 }
                 row("Native Hi-Res", "Qobuz", "Monochrome", "FLAC", "lossless") {
-                    val providers = listOfNotNull("Qobuz".takeIf { nativeConfig.qobuz },
+                    val sources by com.music.bitchord.data.sources.SourceRegistry.configs.collectAsStateWithLifecycle()
+                    val bridgeActive = sources.any { it.enabled && it.baseUrl.trimEnd('/') == QOBUZ_BRIDGE }
+                    val providers = listOfNotNull("Qobuz bridge".takeIf { bridgeActive }, "Qobuz".takeIf { nativeConfig.qobuz },
                         "Monochrome".takeIf { nativeConfig.mono }).joinToString(" + ")
                     SettingsRow(
                         icon = SfIcons.Extension,

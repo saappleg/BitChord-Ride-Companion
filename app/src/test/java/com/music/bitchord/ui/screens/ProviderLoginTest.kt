@@ -32,4 +32,22 @@ class ProviderLoginTest {
         assertFalse(isMonochromePage("http://monochrome.st/"))
         assertFalse(isMonochromePage(null))
     }
+    @Test fun browserCannotSupplySigningSecretsOrUseArbitraryTextAsASession() {
+        val web = qobuzWebAccount("""{"user_auth_token":"user","app_id":123,"app_secret":"ignore"}""")
+        assertTrue(web?.token == "user" && web.appId == "123" && web.appSecret == null)
+        assertTrue(qobuzWebAccount("not a session") == null)
+        assertTrue(qobuzWebAccount("{}") == null)
+    }
+
+    @Test fun manualCredentialsCanIncludeTheCompleteAppPair() {
+        val input = qobuzInput("""{"qobuzAppId":"123","qobuzSecret":"key","qobuzUserToken":"user"}""")
+        assertTrue(input?.appId == "123" && input.appSecret == "key" && input.token == "user")
+    }
+
+    @Test fun bridgeMustHaveAnEnabledConfiguredQobuzSource() {
+        assertTrue(bridgeHasQobuz("""{"status":"ok","sources":[{"id":"qobuz","configured":true}]}"""))
+        assertFalse(bridgeHasQobuz("""{"status":"ok","sources":[{"id":"qobuz","configured":false}]}"""))
+        assertFalse(bridgeHasQobuz("""{"status":"ok","sources":[{"id":"monochrome","configured":true}]}"""))
+        assertFalse(bridgeHasQobuz("unavailable"))
+    }
 }

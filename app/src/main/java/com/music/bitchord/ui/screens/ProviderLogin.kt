@@ -1,7 +1,13 @@
 package com.music.bitchord.ui.screens
 
 import android.annotation.SuppressLint
+import android.view.ViewGroup
+import android.webkit.CookieManager
+import android.webkit.WebResourceError
+import android.webkit.WebResourceResponse
 import android.webkit.WebResourceRequest
+import com.music.bitchord.data.web.QuietWebChromeClient
+import kotlinx.coroutines.delay
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
@@ -52,15 +58,28 @@ internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (St
           return user ? [user] : [];
         })()
     """.trimIndent() else playbackIdScript
+    val startUrl = if (qobuz) "https://play.qobuz.com/login" else "https://monochrome.st/"
+    var attempt by remember { mutableIntStateOf(0) }
+    var progress by remember { mutableIntStateOf(0) }
+    var issue by remember { mutableStateOf<String?>(null) }
     var browser by remember { mutableStateOf<WebView?>(null) }
     var host by remember { mutableStateOf(origin) }
     var message by remember { mutableStateOf(if (qobuz) "Sign in, then tap Use session to link your Qobuz account." else "Sign in, then tap Use session. Start a song if needed.") }
+    LaunchedEffect(browser, attempt) {
+        val view = browser ?: return@LaunchedEffect
+        delay(18000)
+        if (issue == null && isProviderPage(view.url, origin)) {
+            view.evaluateJavascript("!!(document.body && document.body.getBoundingClientRect().height > 0 && (document.body.innerText.trim() || document.querySelector('input,button,canvas,iframe')))", { visible ->
+                if (browser === view && visible != "true") issue = "The page is blank. Reload or update Android System WebView."
+            })
+        } else if (progress < 100 && issue == null) issue = "Loading is taking longer than expected. Check your connection or reload."
+    }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding()) {
                 Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                     TextButton(onClick = onDismiss) { Text("Cancel") }
-                    TextButton(onClick = { browser?.reload() }) { Text("Reload") }
+                    TextButton(onClick = { issue = null; progress = 0; attempt++ }) { Text("Reload") }
                     TextButton(onClick = {
                         val view = browser ?: return@TextButton
                         if (!isProviderPage(view.url, origin)) {
@@ -70,7 +89,7 @@ internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (St
                         view.evaluateJavascript(script) { result ->
                             if (browser === view && isProviderPage(view.url, origin)) {
                                 val id = runCatching { JSONArray(result).getString(0) }.getOrNull()
-                                if (qobuz && (id.isNullOrBlank() || qobuzInput(id)?.token.isNullOrBlank())) {
+                                if (qobuz && (id.isNullOrBlank() || qobuzWebAccount(id) == null)) {
                                     message = "No Qobuz session found. Finish sign-in or use the manual fields."
                                 } else if (id.isNullOrBlank()) message = "No playback session yet. Play a song here, then tap Use session again."
                                 else onSession(id)
@@ -79,30 +98,60 @@ internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (St
                     }) { Text("Use session") }
                 }
                 Text(host, Modifier.padding(horizontal = 16.dp), style = MaterialTheme.typography.labelMedium)
-                Text(message, Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall)
-                AndroidView(
-                    modifier = Modifier.fillMaxWidth().weight(1f),
-                    factory = { context ->
-                        WebView(context).apply {
-                            browser = this
-                            settings.javaScriptEnabled = true
-                            settings.domStorageEnabled = true
-                            settings.allowFileAccess = false
-                            settings.allowContentAccess = false
-                            settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
-                            webViewClient = object : WebViewClient() {
-                                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
-                                    request.url.scheme != "https"
-
-                                override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
-                                    host = url?.toHttpUrlOrNull()?.host.orEmpty()
+                Text(issue ?: message, Modifier.padding(16.dp, 8.dp), style = MaterialTheme.typography.bodySmall)
+                if (progress < 100 && issue == null) LinearProgressIndicator(Modifier.fillMaxWidth())
+                key(attempt) {
+                    AndroidView(
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        factory = { context ->
+                            WebView(context).apply applyWebView@ {
+                                // The web players size their root to 100% of the layout viewport.
+                                layoutParams = ViewGroup.LayoutParams(
+                                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT
+                                )
+                                browser = this
+                                settings.useWideViewPort = true
+                                settings.loadWithOverviewMode = true
+                                CookieManager.getInstance().apply {
+                                    setAcceptCookie(true)
+                                    setAcceptThirdPartyCookies(this@applyWebView, true)
                                 }
+                                webChromeClient = object : QuietWebChromeClient() {
+                                    override fun onProgressChanged(view: WebView, newProgress: Int) {
+                                        if (browser === view) progress = newProgress
+                                    }
+                                }
+                                settings.javaScriptEnabled = true
+                                settings.domStorageEnabled = true
+                                settings.allowFileAccess = false
+                                settings.allowContentAccess = false
+                                settings.mixedContentMode = WebSettings.MIXED_CONTENT_NEVER_ALLOW
+                                webViewClient = object : WebViewClient() {
+                                    override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest) =
+                                        request.url.scheme != "https"
+
+                                    override fun onPageStarted(view: WebView, url: String?, favicon: android.graphics.Bitmap?) {
+                                        if (browser !== view) return
+                                        issue = null
+                                        host = url?.toHttpUrlOrNull()?.host.orEmpty()
+                                    }
+                                    override fun onReceivedError(view: WebView, request: WebResourceRequest, error: WebResourceError) {
+                                        if (browser === view && request.isForMainFrame) {
+                                            issue = "Page failed to load (network error ${error.errorCode}). Check your connection and reload."
+                                        }
+                                    }
+                                    override fun onReceivedHttpError(view: WebView, request: WebResourceRequest, response: WebResourceResponse) {
+                                        if (browser === view && request.isForMainFrame) {
+                                            issue = "Sign-in page returned HTTP ${response.statusCode}. Try again later."
+                                        }
+                                    }
+                                }
+                                post { if (browser === this) loadUrl(startUrl) }
                             }
-                            loadUrl(if (qobuz) "https://play.qobuz.com/login" else "https://monochrome.st/")
-                        }
-                    },
-                    onRelease = { browser = null; it.stopLoading(); it.destroy() }
-                )
+                        },
+                        onRelease = { if (browser === it) browser = null; it.stopLoading(); it.destroy() }
+                    )
+                }
             }
         }
     }

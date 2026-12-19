@@ -87,6 +87,12 @@ internal object NativeHiFi {
         (get("$API/user/login", mapOf("app_id" to appId, "email" to email, "password" to md5(password)))
             as? JsonObject)?.text("user_auth_token")
 
+    fun validAccount(c: Config): Boolean {
+        if (!c.qobuz) return false
+        val user = get("$API/user/get", emptyMap(), c) as? JsonObject ?: return false
+        return !user.text("id").isNullOrBlank() || !user.obj("user")?.text("id").isNullOrBlank()
+    }
+
     private data class Hit(val provider: String, val id: String, val seconds: Int?, val score: Int, val hires: Boolean)
     private fun rows(root: JsonElement?): JsonArray? {
         if (root is JsonArray) return root
