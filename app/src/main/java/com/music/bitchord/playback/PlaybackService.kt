@@ -3905,6 +3905,13 @@ class PlaybackService : MediaLibraryService() {
         val active = player ?: return
         val current = active.currentMediaItem ?: return
         if (current.toSong().isPodcast) return
+        val terms = AppSettings.smartExclusions.value
+        val filter = SmartExclusions(terms, com.music.bitchord.data.stats.ArtistFacts::genresFor)
+        // A restored queue or a settings change can leave a pending recommendation.
+        for (i in active.mediaItemCount - 1 downTo active.currentMediaItemIndex + 1) {
+            val item = active.getMediaItemAt(i)
+            if (item.isSmartSuggestion && filter.blocks(item.toSong())) active.removeMediaItem(i)
+        }
         val token = boundedContextToken
         fun insertionIndex(): Int? {
             val start = active.currentMediaItemIndex + 1
@@ -3944,8 +3951,9 @@ class PlaybackService : MediaLibraryService() {
             val index = insertionIndex() ?: return@launch
             val queued = (0 until active.mediaItemCount).map { active.getMediaItemAt(it).toSong() }
             val catalog = boundedContextRegistry.snapshot()?.takeIf { it.contextToken == token }?.songs.orEmpty()
+            if (terms != AppSettings.smartExclusions.value) return@launch
             val pick = candidates.firstOrNull { song ->
-                queued.none { QueueBuilder.isSameRecording(it, song) } &&
+                !filter.blocks(song) && queued.none { QueueBuilder.isSameRecording(it, song) } &&
                     catalog.none { it.videoId == song.videoId }
             } ?: return@launch
             val suggestion = pick.copy(queueTier = QueueTier.AUTOPLAY, queueEntryId = "smart:" + UUID.randomUUID(), radioName = null)
@@ -8712,6 +8720,14 @@ class PlaybackService : MediaLibraryService() {
         scope.launch {
             AppSettings.smartFadeEnabled.collect { enabled ->
                 if (!enabled) crossfade?.cancelAutoMixVisual()
+            }
+        }
+        scope.launch {
+            AppSettings.smartExclusions.drop(1).collectLatest {
+                if (!AppSettings.smartShuffle.value) return@collectLatest
+                smartJob?.cancel()
+                while (crossfade?.isTransitioning() == true) delay(100L)
+                scheduleSmartShuffle()
             }
         }
         scope.launch {

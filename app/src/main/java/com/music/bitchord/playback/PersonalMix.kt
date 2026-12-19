@@ -3,6 +3,8 @@ package com.music.bitchord.playback
 import android.content.Context
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.model.Song
+import com.music.bitchord.data.stats.ArtistFacts
+import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.stats.ListeningStats
 import com.music.bitchord.data.stats.ReplayPeriod
 import kotlinx.coroutines.*
@@ -27,6 +29,7 @@ internal object PersonalMix {
     suspend fun ranked(
         context: Context, played: List<Song>, previous: List<Song>
     ): List<Song> = withContext(Dispatchers.IO) {
+        val filter = SmartExclusions(AppSettings.smartExclusions.value, ArtistFacts::genresFor)
         val historyJob = async {
             withTimeoutOrNull(4000L) { YtMusicRepository.recentHistory().getOrNull() }.orEmpty().take(30)
         }
@@ -38,6 +41,7 @@ internal object PersonalMix {
         fun penalty(key: String) = (1.0 - (now - feedback.getLong(key, 0L)) / 604800000.0).coerceIn(0.0, 1.0)
         val weights = mutableMapOf<String, Double>()
         fun learn(song: Song, strength: Double) {
+            if (filter.blocks(song)) return
             val key = song.key()
             if (key.isNotBlank()) weights[key] = (weights[key] ?: 0.0) + strength
         }
@@ -50,7 +54,7 @@ internal object PersonalMix {
         played.take(4).forEach { learn(it, 0.4) }
         fun affinity(song: Song) = ln(1.0 + (weights[song.key()] ?: 0.0)) - 1.5 * penalty("artist:" + song.key())
         val replay = (week + month).filter { it.plays > 0 }.map { it.song }
-        val pool = (history + played + replay).filterNot { it.isPodcast || it.isSmartSuggestion }
+        val pool = (history + played + replay).filterNot { it.isPodcast || it.isSmartSuggestion || filter.blocks(it) }
             .distinctBy { it.videoId }.filter { penalty("song:" + it.videoId) == 0.0 }
         // Sample different artists without replacement, biased toward frequently played music.
         val seeds = pool.shuffled().sortedByDescending { affinity(it) + Random.nextDouble() * 2.5 }
@@ -68,7 +72,7 @@ internal object PersonalMix {
             withTimeoutOrNull(5000L) { YtMusicRepository.artistPage(it).getOrNull()?.songs }
         }.orEmpty()
         val lists = radios.awaitAll() + listOf(catalog)
-        val candidates = lists.flatten().filterNot { it.isPodcast || it.isVideo || it.videoId.isBlank() }
+        val candidates = lists.flatten().filterNot { it.isPodcast || it.isVideo || it.videoId.isBlank() || filter.blocks(it) }
         val support = candidates.groupingBy { it.videoId }.eachCount()
         val familiar = replay.mapTo(hashSetOf()) { it.videoId }
         val recentArtists = (played.take(3) + previous.takeLast(4)).map { it.key() }.toSet()

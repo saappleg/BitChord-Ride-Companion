@@ -1122,6 +1122,9 @@ fun SettingsScreen(
             row("Home source", "spotify", "youtube", "blended", "mixes", "feed") {
                 HomeSourceSetting()
             }
+            row("Smart Shuffle exclusions", "block", "genres", "disney", "nickelodeon", "recommendations") {
+                SmartExclusionSetting()
+            }
             val customizeHomeTitle = stringResource(R.string.customize_home)
             row(customizeHomeTitle, "home", "feed", "sections", "reorder", "layout") {
                 SettingsRow(
