@@ -175,7 +175,7 @@ class ModuleSource(
             Song(
                 // Encode module id + upstream id so stream() can route back.
                 videoId = SourceRegistry.trackKey(config.id, "${module.id}$MOD_SEPARATOR${track.id}"),
-                title = track.title,
+                title = track.matchingTitle,
                 artist = track.artist,
                 albumName = track.album.ifBlank { null },
                 thumbnailUrl = track.albumCover,

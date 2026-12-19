@@ -569,6 +569,7 @@ object YtMusicRepository {
             Log.d(TAG, "version pair: YouTube pairs nothing with '${song.title}'")
             return null
         }
+        if (TrackMatcher.vocalMismatch(pair.song, TrackMatcher.targetOf(song))) return null
         pair.timeMap?.let { map ->
             versionTimeMaps[song.videoId to pair.song.videoId] = map
             versionTimeMaps[pair.song.videoId to song.videoId] = map.inverted()

@@ -156,8 +156,10 @@ object TrackMatcher {
         if (wanted.core.isEmpty()) return null
         return candidates
             .mapNotNull { candidate ->
+                if (vocalMismatch(candidate, target)) return@mapNotNull null
                 val got = parseTitle(candidate.title, candidate.artist)
-                if (wanted.core != got.core || wanted.versions != got.versions) return@mapNotNull null
+                if (wanted.core != got.core || wanted.versions != got.versions +
+                    (albumVersionMarkers(candidate.albumName) intersect NOVOCAL_TAKES)) return@mapNotNull null
                 val artist = artistScore(target.artist, candidate.artist) ?: return@mapNotNull null
                 val duration = target.durationSec?.let { expected ->
                     secondsOf(candidate.durationText)?.let { actual -> -abs(expected - actual) }
@@ -205,6 +207,7 @@ object TrackMatcher {
      * track — still plays what the user asked for.
      */
     fun score(candidate: Song, target: Target): Int? {
+        if (vocalMismatch(candidate, target)) return null
         val wanted = parseTitle(target.title, target.artist)
         val got = parseTitle(candidate.title, candidate.artist)
         if (wanted.core.isBlank() || got.core.isBlank()) return null
@@ -376,10 +379,25 @@ object TrackMatcher {
         val context: Set<String>,
     )
 
+    // A catalogue may file the only vocal distinction in an unbracketed
+    // release name, a separate version field or an abbreviated title suffix.
+    private val instrumentalLabel = Regex(
+        """(?<![\p{L}\p{N}])(?:instrumentals?|inst\.?|off[\s_-]*vocals?|no[\s_-]*vocals?|without[\s_-]+vocals?|minus[\s_-]*one|backing[\s_-]+tracks?|カラオケ|インスト|伴奏|纯音乐|純音樂)(?![\p{L}\p{N}])"""
+    )
+
+    private fun instrumental(text: String?) = !text.isNullOrBlank() &&
+        instrumentalLabel.containsMatchIn(normalize(text))
+
+    fun vocalMismatch(candidate: Song, target: Target): Boolean {
+        val requested = instrumental(target.title)
+        val offered = instrumental(candidate.title) || instrumental(candidate.albumName)
+        return requested != offered
+    }
+
     internal fun parseTitle(raw: String, artist: String = ""): TitleParts {
         val versions = sortedSetOf<String>()
         val context = mutableSetOf<String>()
-        var text = normalize(raw)
+        var text = normalize(raw).replace(instrumentalLabel, "instrumental")
 
         // A guest credit printed in Portuguese — YouTube Music Brazil writes
         // "O Mundo É Mal (part. Clara Lima)" — is a feat. credit, and `part`
@@ -794,7 +812,8 @@ object TrackMatcher {
      * parser, so the same version vocabulary applies on both sides.
      */
     internal fun albumVersionMarkers(album: String?): Set<String> =
-        if (album.isNullOrBlank()) emptySet() else parseTitle(album).versions
+        if (album.isNullOrBlank()) emptySet() else parseTitle(album).versions +
+            if (instrumental(album)) setOf("instrumental") else emptySet()
 
     /** Punctuation, spacing and a trailing edition label are catalogue formatting, not release identity. */
     private fun albumKey(value: String?): String? {

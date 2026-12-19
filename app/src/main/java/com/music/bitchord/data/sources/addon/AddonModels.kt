@@ -1,5 +1,6 @@
 package com.music.bitchord.data.sources.addon
 
+import com.music.bitchord.data.sources.catalogueTitle
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -208,7 +209,19 @@ data class AddonTrack(
      * saved on the path that has to finish before audio starts.
      */
     @SerialName("streamURL") val streamURL: String? = null,
+    @SerialName("version") val version: JsonElement? = null,
+    @SerialName("versionTitle") val versionTitle: JsonElement? = null,
+    @SerialName("version_title") val versionLabel: JsonElement? = null,
+    @SerialName("subtitle") val subtitle: JsonElement? = null,
+    @SerialName("instrumental") val instrumental: JsonElement? = null,
+    @SerialName("isInstrumental") val isInstrumental: JsonElement? = null,
+    @SerialName("is_instrumental") val instrumentalFlag: JsonElement? = null,
 ) {
+    val matchingTitle: String get() = catalogueTitle(
+        title, listOf(version, versionTitle, versionLabel, subtitle),
+        listOf(instrumental, isInstrumental, instrumentalFlag),
+    )
+
     val durationSec: Int? get() = duration?.takeIf { it > 0 }?.toInt()
 
     /** Whichever artwork the addon filled in. */

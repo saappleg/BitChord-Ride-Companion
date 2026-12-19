@@ -122,11 +122,14 @@ internal object NativeHiFi {
             val wanted = target.durationSec
             if (wanted != null && (seconds == null || abs(seconds - wanted) > 5)) return@mapNotNull null
             val title = row.text("title") ?: return@mapNotNull null
-            val extras = listOfNotNull(row.text("version"), row.text("versionTitle"), row.text("version_title"),
-                row.text("subtitle")).filter { it.isNotBlank() && !title.contains(it, true) }
-            val song = Song(id, title + extras.joinToString("") { " ($it)" }, artist, null,
+            val labelled = catalogueTitle(
+                title, listOf(row["version"], row["versionTitle"], row["version_title"], row["subtitle"],
+                    album?.get("version"), album?.get("subtitle")),
+                listOf(row["instrumental"], row["isInstrumental"], row["is_instrumental"]),
+            )
+            val song = Song(id, labelled, artist, null,
                 durationText = seconds?.let { "${it / 60}:${it % 60}" },
-                albumName = album?.text("title") ?: row.text("albumTitle") ?: row.text("releaseTitle"))
+                albumName = album?.text("title") ?: album?.text("name") ?: row.text("album") ?: row.text("albumTitle") ?: row.text("releaseTitle"))
             val score = TrackMatcher.score(song, target) ?: return@mapNotNull null
             Hit(provider, id, seconds, score, row.text("hires") == "true" || row.text("audioQuality").orEmpty().contains("HI_RES"))
         }

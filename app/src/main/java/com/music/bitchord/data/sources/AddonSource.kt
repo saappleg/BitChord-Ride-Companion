@@ -279,7 +279,7 @@ class AddonSource(
                     rows[track.id] = track
                     Song(
                         videoId = SourceRegistry.trackKey(config.id, track.id),
-                        title = track.title,
+                        title = track.matchingTitle,
                         artist = track.artist,
                         albumName = track.album.ifBlank { null },
                         thumbnailUrl = track.artwork,
