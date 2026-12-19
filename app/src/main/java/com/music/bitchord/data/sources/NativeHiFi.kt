@@ -26,6 +26,9 @@ internal object NativeHiFi {
     private const val API = "https://www.qobuz.com/api.json/0.2"
     private val http = OkHttpClient.Builder().callTimeout(4, TimeUnit.SECONDS).build()
     private val authHttp = http.newBuilder().followRedirects(false).build()
+    private val bundleHttp = http.newBuilder().connectTimeout(15, TimeUnit.SECONDS)
+        .readTimeout(60, TimeUnit.SECONDS).callTimeout(75, TimeUnit.SECONDS).build()
+    @Volatile private var cachedQobuzBundle: QobuzWebBundleCredentials? = null
     private var prefs: SharedPreferences? = null
     class Config(
         val endpoint: String = "", val session: String = "", val appId: String = "",
@@ -80,12 +83,18 @@ internal object NativeHiFi {
     private fun md5(value: String) = MessageDigest.getInstance("MD5").digest(value.toByteArray())
         .joinToString("") { "%02x".format(it) }
 
+    private const val QOBUZ_LOGIN_URL = "https://play.qobuz.com/login"
+    private const val QOBUZ_PROBE_TRACK_ID = "5966783"
+    private const val QOBUZ_WEB_UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) " +
+        "AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
+
     private fun get(url: String, params: Map<String, String>, auth: Config? = null): JsonElement? {
         val address = url.toHttpUrl().newBuilder()
         params.forEach { (k, v) -> address.addQueryParameter(k, v) }
         val request = Request.Builder().header("Accept", "application/json")
         if (auth != null) {
             address.addQueryParameter("app_id", auth.appId)
+            if (auth.token.isNotBlank()) address.addQueryParameter("user_auth_token", auth.token)
             request.header("X-App-Id", auth.appId).header("X-User-Auth-Token", auth.token)
         }
         return runCatching {
@@ -110,6 +119,63 @@ internal object NativeHiFi {
         if (!c.qobuz) return false
         val user = get("$API/user/get", emptyMap(), c) as? JsonObject ?: return false
         return !user.text("id").isNullOrBlank() || !user.obj("user")?.text("id").isNullOrBlank()
+    }
+
+    /** Extract and verify the app credentials paired with a session captured from Qobuz web sign-in. */
+    internal fun discoverQobuzCredentials(userToken: String, observedAppId: String? = null): Result<Config> = runCatching {
+        val token = userToken.trim().takeIf(String::isNotBlank) ?: error("No Qobuz user session was found.")
+        val bundle = loadQobuzBundle() ?: error("Could not load Qobuz web-player credentials. Check your connection and retry.")
+        val ids = listOfNotNull(observedAppId?.trim()?.takeIf(String::isNotBlank), bundle.appId).distinct()
+        for (id in ids) {
+            val session = Config(appId = id, token = token)
+            val user = get("$API/user/get", emptyMap(), session) as? JsonObject
+            val verified = user != null &&
+                (!user.text("id").isNullOrBlank() || !user.obj("user")?.text("id").isNullOrBlank())
+            val secret = qobuzWorkingSecret(id, token, bundle.secrets)
+            if (secret != null) return@runCatching Config(appId = id, secret = secret, token = token)
+            if (verified) return@runCatching Config(appId = id, secret = bundle.secrets.first(), token = token)
+        }
+        error("Qobuz did not accept the signed-in session. Sign in again and retry.")
+    }
+
+    private fun loadQobuzBundle(): QobuzWebBundleCredentials? {
+        cachedQobuzBundle?.let { return it }
+        fun fetch(url: String): String? {
+            if (!QobuzWebBundle.isQobuzUrl(url)) return null
+            val request = Request.Builder().url(url)
+                .header("User-Agent", QOBUZ_WEB_UA)
+                .header("Accept", "text/html,application/javascript,*/*;q=0.8").build()
+            return runCatching {
+                bundleHttp.newCall(request).execute().use { response ->
+                    if (!response.isSuccessful || !QobuzWebBundle.isQobuzUrl(response.request.url.toString())) null
+                    else response.body?.string()
+                }
+            }.getOrNull()
+        }
+        val html = fetch(QOBUZ_LOGIN_URL) ?: return null
+        val path = QobuzWebBundle.bundlePath(html) ?: return null
+        val bundleUrl = when {
+            path.startsWith("https://", true) -> path
+            path.startsWith("//") -> "https:$path"
+            else -> "https://play.qobuz.com${if (path.startsWith('/')) path else "/$path"}"
+        }
+        val credentials = fetch(bundleUrl)?.let(QobuzWebBundle::extract) ?: return null
+        cachedQobuzBundle = credentials
+        return credentials
+    }
+
+    private fun qobuzWorkingSecret(appId: String, token: String, secrets: List<String>): String? {
+        for (secret in secrets) {
+            val timestamp = System.currentTimeMillis() / 1000
+            val signature = md5("trackgetFileUrlformat_id5intentstreamtrack_id$QOBUZ_PROBE_TRACK_ID$timestamp$secret")
+            val params = mapOf(
+                "track_id" to QOBUZ_PROBE_TRACK_ID, "format_id" to "5", "intent" to "stream",
+                "request_ts" to timestamp.toString(), "request_sig" to signature
+            )
+            val probe = Config(appId = appId, secret = secret, token = token)
+            if (get("$API/track/getFileUrl", params, probe) != null) return secret
+        }
+        return null
     }
 
     internal data class Hit(val provider: String, val id: String, val seconds: Int?, val score: Int, val hires: Boolean)

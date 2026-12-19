@@ -37,6 +37,32 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
     val priorBridge = remember { SourceRegistry.duplicateOf(QOBUZ_BRIDGE)?.takeIf { it.enabled } }
     var bridge by remember { mutableStateOf(priorBridge != null) }
     var advanced by remember { mutableStateOf(false) }
+    fun discoverQobuz(tokenValue: String, observedAppId: String? = appId) {
+        val account = qobuzInput(tokenValue)
+        val userToken = account?.token?.takeIf(String::isNotBlank)
+        if (userToken == null) {
+            error = "Enter a Qobuz user session before finding app credentials."
+            return
+        }
+        busy = true
+        error = "Finding and verifying Qobuz app credentials…"
+        scope.launch {
+            val result = withContext(Dispatchers.IO) {
+                NativeHiFi.discoverQobuzCredentials(userToken, observedAppId?.trim()?.takeIf(String::isNotBlank) ?: account?.appId)
+            }
+            result.onSuccess {
+                appId = it.appId
+                secret = it.secret
+                token = it.token
+                manual = false
+                error = ""
+            }.onFailure {
+                manual = true
+                error = it.message ?: "Could not find Qobuz app credentials. Check your connection and retry."
+            }
+            busy = false
+        }
+    }
     if (login != null) {
         ProviderLogin(login == "qobuz", onDismiss = { login = null }) { id ->
             if (login == "qobuz") {
@@ -44,7 +70,9 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
                 token = account.token
                 if (appId.isBlank()) appId = account.appId.orEmpty()
                 password = ""
-                manual = secret.isBlank() || appId.isBlank()
+                login = null
+                discoverQobuz(account.token, account.appId ?: appId)
+                return@ProviderLogin
             } else session = id
             login = null
             error = ""
@@ -91,6 +119,11 @@ internal fun NativeAudioSettings(onDismiss: () -> Unit) {
                     }
                     OutlinedButton(onClick = { login = "qobuz" }, enabled = !busy) {
                         Text(if (token.isBlank()) "Sign in with Qobuz" else "Reconnect Qobuz")
+                    }
+                    if (token.isNotBlank() && (appId.isBlank() || secret.isBlank())) {
+                        TextButton(onClick = { discoverQobuz(token) }, enabled = !busy) {
+                            Text("Find Qobuz app credentials")
+                        }
                     }
                     if (token.isBlank()) {
                         Text("Or sign in with email and password")

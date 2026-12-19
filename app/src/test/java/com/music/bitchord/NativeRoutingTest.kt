@@ -2,6 +2,7 @@ package com.music.bitchord
 
 import com.music.bitchord.data.settings.AudioQuality
 import com.music.bitchord.data.sources.NativeHiFi
+import com.music.bitchord.data.sources.QobuzWebBundle
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.StreamFormat
@@ -10,6 +11,7 @@ import com.music.bitchord.ui.screens.qobuzViewport
 import kotlinx.serialization.json.Json
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.Base64
 
 class NativeRoutingTest {
     private val mono = NativeHiFi.Config(endpoint = "https://example.org")
@@ -50,6 +52,25 @@ class NativeRoutingTest {
         val result = Json.parseToJsonElement("""[{"data":{"stream_url":"https://example.org/song"}}]""")
         assertEquals("https://example.org/song", NativeHiFi.streamLocation(result))
         assertNull(NativeHiFi.streamLocation(Json.parseToJsonElement("""{"error":"unavailable"}""")))
+    }
+
+    @Test fun extractsQobuzAppIdAndDecodesRotatingSigningSecret() {
+        val encoded = Base64.getEncoder().encodeToString("web-player-secret".toByteArray())
+        val seed = encoded.take(5)
+        val info = encoded.drop(5).take(4)
+        val extras = encoded.drop(9) + "z".repeat(44)
+        val bundle = """production:{api:{appId:"123456789"}} a.initialSeed("$seed",window.utimezone.utc) x name:"site/Utc",info:"$info",extras:"$extras"""
+        val credentials = QobuzWebBundle.extract(bundle)
+        assertEquals("123456789", credentials?.appId)
+        assertEquals(listOf("web-player-secret"), credentials?.secrets)
+    }
+
+    @Test fun locatesOnlyHttpsQobuzWebPlayerBundles() {
+        assertEquals("/resources/1.2.3-ab12/bundle.js", QobuzWebBundle.bundlePath(
+            "<script src=\"/resources/1.2.3-ab12/bundle.js\"></script>"))
+        assertTrue(QobuzWebBundle.isQobuzUrl("https://play.qobuz.com/resources/bundle.js"))
+        assertFalse(QobuzWebBundle.isQobuzUrl("http://play.qobuz.com/resources/bundle.js"))
+        assertFalse(QobuzWebBundle.isQobuzUrl("https://qobuz.com.attacker.example/bundle.js"))
     }
 
     @Test fun qobuzFitsPortraitAndLandscapeAndAllowsZoom() {
