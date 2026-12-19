@@ -59,7 +59,7 @@ class NativeRoutingTest {
         val seed = encoded.take(5)
         val info = encoded.drop(5).take(4)
         val extras = encoded.drop(9) + "z".repeat(44)
-        val bundle = """production:{api:{appId:"123456789"}} a.initialSeed("$seed",window.utimezone.utc) x name:"site/Utc",info:"$info",extras:"$extras"""
+        val bundle = """production:{api:{appId:"123456789"}} a.initialSeed("$seed",window.utimezone.utc) x name:"site/Utc",info:"$info",extras:"$extras""""
         val credentials = QobuzWebBundle.extract(bundle)
         assertEquals("123456789", credentials?.appId)
         assertEquals(listOf("web-player-secret"), credentials?.secrets)
