@@ -1125,6 +1125,16 @@ fun SettingsScreen(
             row("Smart Shuffle exclusions", "block", "genres", "disney", "nickelodeon", "recommendations") {
                 SmartExclusionSetting()
             }
+            row("Exclude Ride Companion requests", "passenger", "history", "recommendations", "replay") {
+                val ignoreRide by AppSettings.ignoreRideRequests.collectAsStateWithLifecycle()
+                SettingsRow(
+                    icon = SfIcons.Groups,
+                    title = "Exclude Ride Companion requests",
+                    subtitle = "Keep passenger requests out of Replay, Smart Shuffle, personal mixes and YouTube Music history.",
+                    trailing = { IosSwitch(checked = ignoreRide, onCheckedChange = AppSettings::setIgnoreRideRequests) },
+                    onClick = { AppSettings.setIgnoreRideRequests(!ignoreRide) },
+                )
+            }
             val customizeHomeTitle = stringResource(R.string.customize_home)
             row(customizeHomeTitle, "home", "feed", "sections", "reorder", "layout") {
                 SettingsRow(

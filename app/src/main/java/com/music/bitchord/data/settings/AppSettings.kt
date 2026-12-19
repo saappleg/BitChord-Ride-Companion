@@ -507,6 +507,13 @@ object AppSettings {
     /** Whether the queue is held in shuffled order (Mix button). */
     val shuffleEnabled = MutableStateFlow(false)
     val smartShuffle = MutableStateFlow(false)
+    val ignoreRideRequests = MutableStateFlow(true)
+
+    fun setIgnoreRideRequests(enabled: Boolean) {
+        ignoreRideRequests.value = enabled
+        prefs.edit().putBoolean("ignore_ride_requests", enabled).apply()
+    }
+
     val smartExclusions = MutableStateFlow(setOf("Disney", "Nickelodeon"))
 
     fun setSmartExclusions(terms: Set<String>) {
@@ -1290,6 +1297,7 @@ object AppSettings {
         autoplay.value = prefs.getBoolean(KEY_AUTOPLAY, true)
         autoPlayOnBluetoothConnection.value = prefs.getBoolean(KEY_AUTO_PLAY_ON_BLUETOOTH_CONNECTION, false)
         shuffleEnabled.value = prefs.getBoolean(KEY_SHUFFLE_ENABLED, false)
+        ignoreRideRequests.value = prefs.getBoolean("ignore_ride_requests", true)
         smartExclusions.value = prefs.getStringSet("smart_exclusions", null)?.toSet()
             ?: setOf("Disney", "Nickelodeon")
         smartShuffle.value = shuffleEnabled.value && prefs.getBoolean(KEY_SMART_SHUFFLE, false)

@@ -115,6 +115,7 @@ suspend fun loadAutoplayTracks(
             playbackSource = seedSong.playbackSource,
             playbackSourceType = seedSong.playbackSourceType,
             playbackSourceId = seedSong.playbackSourceId,
-        ).asQueueEntry(QueueTier.AUTOPLAY)
+        ).let { track -> if (seedSong.isRideRequest()) track.asRideRequest() else track }
+            .asQueueEntry(QueueTier.AUTOPLAY)
     })
 }

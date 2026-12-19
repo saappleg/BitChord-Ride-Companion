@@ -3904,7 +3904,7 @@ class PlaybackService : MediaLibraryService() {
         ) return
         val active = player ?: return
         val current = active.currentMediaItem ?: return
-        if (current.toSong().isPodcast) return
+        if (current.toSong().let { it.isPodcast || it.excludedFromTaste() }) return
         val terms = AppSettings.smartExclusions.value
         val filter = SmartExclusions(terms, com.music.bitchord.data.stats.ArtistFacts::genresFor)
         // A restored queue or a settings change can leave a pending recommendation.
@@ -3934,7 +3934,7 @@ class PlaybackService : MediaLibraryService() {
         if (insertionIndex() == null) return
         smartJob = scope.launch {
             val played = (active.currentMediaItemIndex downTo 0)
-                .take(16).map { active.getMediaItemAt(it).toSong() }
+                .take(16).map { active.getMediaItemAt(it).toSong() }.filterNot { it.excludedFromTaste() }
             val candidates = try {
                 PersonalMix.ranked(this@PlaybackService, played, previousPicks.toList())
             } catch (e: CancellationException) {
@@ -4902,7 +4902,8 @@ class PlaybackService : MediaLibraryService() {
     )
 
     private fun registerCurrentPlay() {
-        player?.currentMediaItem?.mediaId?.let(PlaybackTracker::onPlaying)
+        val item = player?.currentMediaItem ?: return
+        if (!item.toSong().excludedFromTaste()) PlaybackTracker.onPlaying(item.mediaId)
     }
 
     /**
@@ -5070,7 +5071,7 @@ class PlaybackService : MediaLibraryService() {
         // this the second play through is a continuation of the first and is
         // never counted.
         if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && !ListenTogether.state.value.inParty) {
-            listenBrainzSong?.takeIf { it.videoId != mediaItem?.mediaId && ListeningRecorder.earlyExit(it.videoId) }
+            listenBrainzSong?.takeIf { !it.excludedFromTaste() && it.videoId != mediaItem?.mediaId && ListeningRecorder.earlyExit(it.videoId) }
                 ?.let { PersonalMix.skipped(this, it) }
         }
         ListeningRecorder.onStopped()
@@ -8094,15 +8095,14 @@ class PlaybackService : MediaLibraryService() {
                 val player = this@PlaybackService.player
                 if (player != null && player.isPlaying) {
                     lastPositionSeconds = player.currentPosition / 1000
-                    player.currentMediaItem?.mediaId?.let {
-                        PlaybackTracker.onProgress(it, lastPositionSeconds)
-                    }
+                    val sample = player.currentMediaItem?.toSong()?.takeUnless { it.excludedFromTaste() }
+                    sample?.let { PlaybackTracker.onProgress(it.videoId, lastPositionSeconds) }
                     // The device's own listening record — see [ListeningRecorder],
                     // which counts wall-clock time between ticks rather than
                     // reading the position. This loop is the only place in the app
                     // that ticks exactly while audio is coming out, which is what
                     // makes it the right place to count from.
-                    player.currentMediaItem?.toSong()?.let {
+                    sample?.let {
                         ListeningRecorder.onSample(it, player.duration)
                     }
                     // Only two primitive preference values. Queue JSON is
@@ -8127,7 +8127,7 @@ class PlaybackService : MediaLibraryService() {
                     // (it follows the receiver), and the receiver knows the real length.
                     val playingRemotely = speakers.isPlaying
                     if (playingRemotely) {
-                        player?.currentMediaItem?.toSong()?.let {
+                        player?.currentMediaItem?.toSong()?.takeUnless { it.excludedFromTaste() }?.let {
                             val length = speakers.durationMs.takeIf { d -> d != C.TIME_UNSET && d > 0 }
                                 ?: (player?.duration ?: 0L)
                             ListeningRecorder.onSample(it, length)
@@ -11373,7 +11373,7 @@ class PlaybackService : MediaLibraryService() {
                     ImmutableList.copyOf(items), castIndex, startPositionMs.coerceAtLeast(0L),
                 )
             }
-            val resolved = resolveMediaItems(mediaItems)
+            val resolved = resolveForController(controller, mediaItems)
             // Nothing playable (offline voice, an empty search): fail and keep the queue,
             // rather than hand the player items with no stream.
             if (resolved.isEmpty()) throw NothingToPlayException()
@@ -11402,7 +11402,7 @@ class PlaybackService : MediaLibraryService() {
                     "Select songs or browse results returned by search"
                 }
             }
-            resolveMediaItems(mediaItems).also {
+            resolveForController(controller, mediaItems).also {
                 if (it.isEmpty() && mediaItems.isNotEmpty()) {
                     val first = mediaItems.first()
                     reportCarError(
@@ -11460,7 +11460,7 @@ class PlaybackService : MediaLibraryService() {
                 playbackSource = current?.playbackSource ?: getString(R.string.queue),
                 playbackSourceType = current?.playbackSourceType ?: PlaybackSourceType.QUEUE,
                 playbackSourceId = current?.playbackSourceId,
-            ).asQueueEntry(QueueTier.USER_QUEUE)
+            ).asRideRequest().asQueueEntry(QueueTier.USER_QUEUE)
             activePlayer.addMediaItem(insertion, queued.toMediaItem())
             return SessionResult(SessionResult.RESULT_SUCCESS)
         }
@@ -11513,6 +11513,15 @@ class PlaybackService : MediaLibraryService() {
             if (context.cookie != null && context.cookie != com.music.bitchord.data.innertube.Innertube.identity) throw ExpiredBrowseContextException()
             val index = shuffleStartIndex(context.page.songs) ?: throw NothingToPlayException()
             return context to index
+        }
+
+        private suspend fun resolveForController(
+            controller: MediaSession.ControllerInfo,
+            mediaItems: List<MediaItem>,
+        ): List<MediaItem> {
+            val resolved = resolveMediaItems(mediaItems)
+            if (!isRideCompanionController(controller.packageName)) return resolved
+            return resolved.map { it.toSong().asRideRequest().toMediaItem() }
         }
 
         private suspend fun resolveMediaItems(mediaItems: List<MediaItem>): List<MediaItem> {
