@@ -153,10 +153,10 @@ fun MediaController.toggleAutoplay() {
  * Routes Shuffle through the playback service so changing its state and
  * reordering the service-owned queue happen as one operation.
  */
-fun MediaController.toggleShuffle() {
+fun MediaController.toggleShuffle(cycleSmart: Boolean = false) {
     sendCustomCommand(
         SessionCommand(ACTION_TOGGLE_SHUFFLE, Bundle.EMPTY),
-        Bundle.EMPTY,
+        bundleOf("cycleSmart" to cycleSmart),
     )
 }
 
@@ -653,8 +653,11 @@ internal val mediaItemEntryIds = java.util.Collections.synchronizedMap(java.util
 internal val mediaItemCanonicalIndices = java.util.Collections.synchronizedMap(java.util.WeakHashMap<MediaItem, Int>())
 
 /** @see Song.fromAutoplay */
+internal val MediaItem.isSmartSuggestion: Boolean
+    get() = queueTier == QueueTier.AUTOPLAY && queueEntryId?.startsWith("smart:") == true
+
 val MediaItem.fromAutoplay: Boolean
-    get() = queueTier == QueueTier.AUTOPLAY
+    get() = queueTier == QueueTier.AUTOPLAY && !isSmartSuggestion
 
 /** @see Song.queueTier */
 val MediaItem.queueTier: QueueTier

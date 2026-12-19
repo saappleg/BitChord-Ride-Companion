@@ -155,8 +155,10 @@ data class Song(
      */
     val feedbackToken: String? = null,
 ) {
-    /** Legacy derived property: true if and only if [queueTier] is [QueueTier.AUTOPLAY]. */
-    val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY
+    /** Smart picks use unanchored queue entries but play among the context tracks. */
+    val isSmartSuggestion: Boolean
+        get() = queueTier == QueueTier.AUTOPLAY && queueEntryId?.startsWith("smart:") == true
+    val fromAutoplay: Boolean get() = queueTier == QueueTier.AUTOPLAY && !isSmartSuggestion
 
     /** Backward-compatibility constructor for callers passing legacy [fromAutoplay]. */
     constructor(

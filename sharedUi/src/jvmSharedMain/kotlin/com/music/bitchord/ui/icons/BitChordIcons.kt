@@ -345,9 +345,12 @@ object BitChordIcons {
     private const val QUEUE_MODE_STROKE = 2f
 
     /** [Shuffle] drawn to the queue's playback-mode footprint and weight. */
-    internal val QueueShuffle: ImageVector by lazy {
+    internal val QueueShuffle: ImageVector by lazy { shuffleGlyph(false) }
+    internal val SmartShuffle: ImageVector by lazy { shuffleGlyph(true) }
+
+    private fun shuffleGlyph(smart: Boolean): ImageVector =
         ImageVector.Builder(
-            name = "bc_queue_shuffle",
+            name = if (smart) "bc_smart_shuffle" else "bc_queue_shuffle",
             defaultWidth = 24.dp, defaultHeight = 24.dp,
             viewportWidth = 24f, viewportHeight = 24f,
         ).apply {
@@ -365,8 +368,12 @@ object BitChordIcons {
                 moveTo(13.1f, 10.6f); lineTo(15.6f, 8.4f); lineTo(20f, 8.4f)
                 moveTo(17.9f, 6.3f); lineTo(20f, 8.4f); lineTo(17.9f, 10.5f)
             }
+            if (smart) path(fill = stroke) {
+                moveTo(10f, 0f); lineTo(11.2f, 3.1f); lineTo(14.5f, 4.3f)
+                lineTo(11.2f, 5.5f); lineTo(10f, 8.6f); lineTo(8.8f, 5.5f)
+                lineTo(5.5f, 4.3f); lineTo(8.8f, 3.1f); close()
+            }
         }.build()
-    }
 
     /** The queue's rounded counter-running arrows; One shortens the top run for the numeral. */
     private fun queueRepeatGlyph(name: String, one: Boolean): ImageVector =

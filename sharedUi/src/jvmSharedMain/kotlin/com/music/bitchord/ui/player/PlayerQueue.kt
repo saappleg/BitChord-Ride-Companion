@@ -304,7 +304,9 @@ internal fun splitQueue(queue: List<Song>, currentIndex: Int, showHistory: Boole
         when (queue[index].queueTier) {
             QueueTier.USER_QUEUE -> user += track(index, "user")
             QueueTier.CONTEXT -> context += track(index, "context")
-            QueueTier.AUTOPLAY -> autoplay += track(index, "autoplay")
+            QueueTier.AUTOPLAY -> if (queue[index].isSmartSuggestion) {
+                context += track(index, "smart")
+            } else autoplay += track(index, "autoplay")
         }
     }
     val history = if (showHistory) (0 until currentIndex).map { track(it, "history") } else emptyList()

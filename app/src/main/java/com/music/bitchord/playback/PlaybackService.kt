@@ -3881,6 +3881,85 @@ class PlaybackService : MediaLibraryService() {
         return true
     }
 
+    private var smartJob: Job? = null
+    private val previousPicks = ArrayDeque<Song>()
+
+    private fun stopSmartShuffle() {
+        smartJob?.cancel()
+        smartJob = null
+        if (AppSettings.smartShuffle.value) AppSettings.setSmartShuffle(false)
+        val active = player ?: return
+        if (ListenTogether.state.value.inParty) return
+        for (i in active.mediaItemCount - 1 downTo active.currentMediaItemIndex + 1) {
+            if (active.getMediaItemAt(i).isSmartSuggestion) active.removeMediaItem(i)
+        }
+    }
+
+    // Keep one suggestion ahead. A transition or a new queue invalidates a pending lookup.
+    private fun scheduleSmartShuffle() {
+        smartJob?.cancel()
+        if (!AppSettings.smartShuffle.value || !QueueShuffle.enabled.value ||
+            ListenTogether.state.value.inParty || castPlayback.active
+        ) return
+        val active = player ?: return
+        val current = active.currentMediaItem ?: return
+        if (current.toSong().isPodcast) return
+        val token = boundedContextToken
+        fun insertionIndex(): Int? {
+            val start = active.currentMediaItemIndex + 1
+            var after = start
+            var count = 0
+            for (i in start until active.mediaItemCount) {
+                val item = active.getMediaItemAt(i)
+                if (item.isSmartSuggestion) return null
+                if (item.queueTier == QueueTier.USER_QUEUE) {
+                    after = i + 1
+                } else if (item.queueTier == QueueTier.CONTEXT && count < 3) {
+                    after = i + 1
+                    count++
+                }
+            }
+            // Don't turn the last suggestion into an endless radio station.
+            if (count == 0 && current.isSmartSuggestion) return null
+            return after
+        }
+        if (insertionIndex() == null) return
+        smartJob = scope.launch {
+            val played = (active.currentMediaItemIndex downTo 0)
+                .take(16).map { active.getMediaItemAt(it).toSong() }
+            val history = withTimeoutOrNull(4000L) {
+                YtMusicRepository.recentHistory().getOrNull()
+            }.orEmpty().take(30)
+            val seeds = (history + played).filterNot { it.isPodcast || it.isSmartSuggestion }
+                .distinctBy { it.videoId }.shuffled().take(3)
+            val excluded = history + played + previousPicks.toList()
+            val candidates = seeds.map { seed ->
+                async(Dispatchers.IO) {
+                    withTimeoutOrNull(8000L) {
+                        runCatching { loadAutoplayTracks(excluded, seed, 12).getOrNull() }.getOrNull()
+                    }.orEmpty()
+                }
+            }.awaitAll().flatten().filterNot { it.isPodcast }.shuffled()
+            if (candidates.isEmpty()) return@launch
+            while (crossfade?.isTransitioning() == true) delay(100L)
+            if (!isActive || player !== active || current !== active.currentMediaItem ||
+                boundedContextToken != token || !AppSettings.smartShuffle.value ||
+                !QueueShuffle.enabled.value || ListenTogether.state.value.inParty || castPlayback.active
+            ) return@launch
+            val index = insertionIndex() ?: return@launch
+            val queued = (0 until active.mediaItemCount).map { active.getMediaItemAt(it).toSong() }
+            val catalog = boundedContextRegistry.snapshot()?.takeIf { it.contextToken == token }?.songs.orEmpty()
+            val pick = candidates.firstOrNull { song ->
+                queued.none { QueueBuilder.isSameRecording(it, song) } &&
+                    catalog.none { it.videoId == song.videoId }
+            } ?: return@launch
+            val suggestion = pick.copy(queueEntryId = "smart:" + UUID.randomUUID(), radioName = null)
+            active.addMediaItem(index, suggestion.toMediaItem())
+            previousPicks.addLast(pick)
+            if (previousPicks.size > 40) previousPicks.removeFirst()
+        }
+    }
+
     private fun toggleShuffleFromSession() {
         if (ListenTogether.state.value.controlsLocked) {
             reportPartyLocked()
@@ -3901,6 +3980,7 @@ class PlaybackService : MediaLibraryService() {
         // A stale canonical order would let turning shuffle off splice that
         // album back in whenever the party plays one of its tracks.
         if (ListenTogether.state.value.inParty) QueueShuffle.clearCanonicalContext()
+        stopSmartShuffle()
         player?.let(QueueShuffle::toggle)
         refreshCustomLayouts()
     }
@@ -3924,6 +4004,7 @@ class PlaybackService : MediaLibraryService() {
             if (window.currentCanonicalIndex != anchor) window.jumpTo(anchor)
         }
         if (edit.desiredShuffle != null) {
+            if (!edit.desiredShuffle) stopSmartShuffle()
             window.setShuffle(edit.desiredShuffle, shuffleSeed = Random.nextLong())
             QueueShuffle.setEnabled(edit.desiredShuffle)
             AppSettings.setShuffleEnabled(edit.desiredShuffle)
@@ -4190,7 +4271,7 @@ class PlaybackService : MediaLibraryService() {
         )
         if (additions.isEmpty()) return
         val autoplayIndex = (now + 1 until exoPlayer.mediaItemCount)
-            .firstOrNull { exoPlayer.getMediaItemAt(it).queueTier == QueueTier.AUTOPLAY }
+            .firstOrNull { exoPlayer.getMediaItemAt(it).fromAutoplay }
             ?: exoPlayer.mediaItemCount
         val items = additions.map { entry ->
             boundedMediaItem(snapshot.songs[entry.canonicalIndex], entry.canonicalIndex, entry.cycleId)
@@ -4912,6 +4993,7 @@ class PlaybackService : MediaLibraryService() {
             }
         }
         scheduleBoundedContextTopUp()
+        scheduleSmartShuffle()
         // A *different* track is a clean slate for [recoverFrom], and so is the
         // same track becoming current for any reason other than that method's
         // own retry. The distinction is the whole of the reported loading loop.
@@ -10499,7 +10581,13 @@ class PlaybackService : MediaLibraryService() {
                 ACTION_START_BOUNDED_CONTEXT -> startBoundedContext(args)
                 ACTION_CLEAR_BOUNDED_CONTEXT -> clearBoundedContext()
                 ACTION_TOGGLE_AUTOPLAY -> toggleAutoplayFromNotification()
-                ACTION_TOGGLE_SHUFFLE -> toggleShuffleFromSession()
+                ACTION_TOGGLE_SHUFFLE -> if (args.getBoolean("cycleSmart") &&
+                    QueueShuffle.enabled.value && !AppSettings.smartShuffle.value &&
+                    !ListenTogether.state.value.inParty && boundedEditState.desiredShuffle == null
+                ) {
+                    AppSettings.setSmartShuffle(true)
+                    scheduleSmartShuffle()
+                } else toggleShuffleFromSession()
                 ACTION_START_STATION -> startStationFromSession()
                 ACTION_PARTY_START -> startPartyFromCar()
                 ACTION_PARTY_LEAVE -> leavePartyFromCar()

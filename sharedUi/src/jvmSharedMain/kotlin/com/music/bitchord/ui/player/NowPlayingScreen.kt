@@ -883,6 +883,7 @@ fun NowPlayingScreen(
     queueRepeatMode: Int = repeatMode,
     queuePresentationPending: Boolean = false,
     shuffleEnabled: Boolean,
+    smartShuffle: Boolean = false,
     autoplayEnabled: Boolean,
     signedIn: Boolean,
     accountName: String?,
@@ -1916,6 +1917,7 @@ fun NowPlayingScreen(
     val queuePlaybackControls: @Composable () -> Unit = {
         QueuePlaybackControls(
             shuffleEnabled = shuffleEnabled,
+            smartShuffle = smartShuffle,
             repeatMode = repeatMode,
             autoplayEnabled = autoplayEnabled,
             onToggleShuffle = onToggleShuffle,
@@ -1936,6 +1938,7 @@ fun NowPlayingScreen(
             queueOpen = queueOpen,
             repeatMode = repeatMode,
             shuffleEnabled = shuffleEnabled,
+            smartShuffle = smartShuffle,
             autoplayEnabled = autoplayEnabled,
             queueRepeatBadgePresence = queueRepeatBadgePresence,
             queueAutoplayBadgePresence = queueAutoplayBadgePresence,

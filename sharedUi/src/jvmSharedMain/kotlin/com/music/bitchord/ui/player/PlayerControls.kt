@@ -787,6 +787,7 @@ internal fun PlayerActionRow(
     queueOpen: Boolean,
     repeatMode: Int,
     shuffleEnabled: Boolean,
+    smartShuffle: Boolean,
     autoplayEnabled: Boolean,
     queueRepeatBadgePresence: State<Float>,
     queueAutoplayBadgePresence: State<Float>,
@@ -842,6 +843,7 @@ internal fun PlayerActionRow(
             )
             val (badgeIcon, badgeStatus) = when {
                 repeatMode == RepeatModes.ONE -> BitChordIcons.QueueRepeatOne to Res.string.repeat_one
+                smartShuffle -> BitChordIcons.SmartShuffle to Res.string.smart_shuffle
                 shuffleEnabled -> BitChordIcons.QueueShuffle to Res.string.shuffle_on
                 repeatMode == RepeatModes.ALL -> BitChordIcons.QueueRepeat to Res.string.repeat_all
                 else -> null to null
@@ -992,6 +994,7 @@ private fun Modifier.queueRepeatDisc(
 @Composable
 internal fun QueuePlaybackControls(
     shuffleEnabled: Boolean,
+    smartShuffle: Boolean,
     repeatMode: Int,
     autoplayEnabled: Boolean,
     onToggleShuffle: () -> Unit,
@@ -1005,11 +1008,19 @@ internal fun QueuePlaybackControls(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             QueuePlaybackPill(
-                icon = BitChordIcons.QueueShuffle,
+                icon = if (smartShuffle) BitChordIcons.SmartShuffle else BitChordIcons.QueueShuffle,
                 label = stringResource(Res.string.queue_shuffle),
-                state = stringResource(if (shuffleEnabled) Res.string.shuffle_on else Res.string.shuffle_off),
+                state = stringResource(when {
+                    smartShuffle -> Res.string.smart_shuffle
+                    shuffleEnabled -> Res.string.shuffle_on
+                    else -> Res.string.shuffle_off
+                }),
                 active = shuffleEnabled,
-                haptic = if (shuffleEnabled) Haptic.ToggleOff else Haptic.ToggleOn,
+                haptic = when {
+                    smartShuffle -> Haptic.ToggleOff
+                    shuffleEnabled -> Haptic.Select
+                    else -> Haptic.ToggleOn
+                },
                 onClick = onToggleShuffle,
                 modifier = Modifier.weight(1f),
                 tapWindowMs = SHUFFLE_TAP_WINDOW_MS,

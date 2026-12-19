@@ -191,7 +191,7 @@ object BoundedContextPersistence {
             .filter { it.song.queueTier == QueueTier.USER_QUEUE }
         val autoplayTail = state.entries
             .subList(state.currentIndex + 1, state.entries.size)
-            .filter { it.song.queueTier == QueueTier.AUTOPLAY }
+            .filter { it.song.fromAutoplay }
 
         val anchoredEntries = state.entries.drop(state.currentIndex + 1)
             .asSequence()

@@ -117,6 +117,7 @@
     <string name="playing_from">Playing from %1$s</string>
     <string name="playing_radio">Playing %1$s Radio</string>
     <string name="queue">Queue</string>
+    <string name="smart_shuffle">Smart Shuffle</string>
     <string name="queue_shuffle">Shuffle</string>
     <string name="queue_repeat">Repeat</string>
     <string name="queue_automix">AutoMix</string>

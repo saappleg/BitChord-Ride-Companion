@@ -1250,6 +1250,7 @@ private fun BitChordApp(
             }
         }
     }
+    val smartShuffle by AppSettings.smartShuffle.collectAsStateWithLifecycle()
     val shuffleEnabled by QueueShuffle.enabled.collectAsStateWithLifecycle()
     // For the version switch's "there is no other version" notice.
     val versionContext = LocalContext.current
@@ -2772,6 +2773,7 @@ private fun BitChordApp(
             queueRepeatMode = player.queueRepeatMode,
             queuePresentationPending = player.queuePresentationPending,
             shuffleEnabled = shuffleEnabled,
+            smartShuffle = smartShuffle,
             autoplayEnabled = autoplayEnabled,
             signedIn = signedIn,
             likeStatus = likeStatusOf(song),
@@ -2779,7 +2781,7 @@ private fun BitChordApp(
             // The service owns both the queue and the Shuffle state. Keeping
             // the toggle on that side prevents the UI from changing the icon
             // before its asynchronous reorder command has actually landed.
-            onToggleShuffle = { if (!refusedByHost()) controller?.toggleShuffle() },
+            onToggleShuffle = { if (!refusedByHost()) controller?.toggleShuffle(cycleSmart = true) },
             onCycleRepeat = {
                 controller?.let {
                     val next = when (it.repeatMode) {
