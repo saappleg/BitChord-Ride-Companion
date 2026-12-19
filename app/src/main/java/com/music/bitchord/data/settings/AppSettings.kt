@@ -1317,7 +1317,8 @@ object AppSettings {
         preferMusicOnly.value = prefs.getBoolean(KEY_PREFER_MUSIC_ONLY, false)
         hideRecents.value = prefs.getBoolean(KEY_HIDE_RECENTS, false)
         hideHomeVideos.value = prefs.getBoolean(KEY_HIDE_HOME_VIDEOS, false)
-        homeSource.value = prefs.getString("home_source", "YouTube") ?: "YouTube"
+        val savedHome = prefs.getString("home_source", "YouTube") ?: "YouTube"
+        if (savedHome == "Spotify") setHomeSource("BitChord") else homeSource.value = savedHome
         hideTopPicks.value = prefs.getBoolean(KEY_HIDE_TOP_PICKS, false)
         homeSpeedDial.value = prefs.getBoolean(KEY_HOME_SPEED_DIAL, false)
         karaokeFeature.value = prefs.getBoolean(KEY_KARAOKE_FEATURE, false)

@@ -380,7 +380,8 @@ import com.music.bitchord.data.toGroup
 import com.music.bitchord.data.settings.LibraryViewType
 import com.music.bitchord.data.settings.LocalMusicSort
 import com.music.bitchord.ui.screens.HomeScreen
-import com.music.bitchord.ui.screens.rememberSpotifyHome
+import com.music.bitchord.ui.screens.rememberPersonalHome
+import com.music.bitchord.ui.screens.MIX_PREFIX
 import com.music.bitchord.ui.screens.MixesScreen
 import com.music.bitchord.ui.screens.LibraryGridPage
 import com.music.bitchord.ui.screens.LibraryScreen
@@ -912,7 +913,7 @@ private fun BitChordApp(
         dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null && !onboardingVisible,
     )
 
-    val spotifyHome = rememberSpotifyHome()
+    val personalHome = rememberPersonalHome()
     val homeState by viewModel.home.collectAsStateWithLifecycle()
     val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
@@ -932,14 +933,14 @@ private fun BitChordApp(
             homeState
         }
     }
-    val selectedFeed = spotifyHome.feed(visibleHomeState)
+    val selectedFeed = personalHome.feed(visibleHomeState)
     val homeLoadingMore by viewModel.homeLoadingMore.collectAsStateWithLifecycle()
     val homeChips by viewModel.homeChips.collectAsStateWithLifecycle()
     val selectedHomeChip by viewModel.selectedHomeChip.collectAsStateWithLifecycle()
     // Hiding the chips mid-chip would strand Home on that category with no
     // chip left to tap back out: back to the whole feed instead.
     LaunchedEffect(hideHomeChips) {
-        if (hideHomeChips) spotifyHome.selected = null
+        if (hideHomeChips) personalHome.selected = null
         if (hideHomeChips && viewModel.selectedHomeChip.value != null) viewModel.selectHomeChip(null)
     }
     val homeChipFeed by viewModel.homeChipFeed.collectAsStateWithLifecycle()
@@ -1308,10 +1309,10 @@ private fun BitChordApp(
     }
 
     val homeListState = rememberLazyListState()
-    var priorSource by remember { mutableStateOf(spotifyHome.source) }
-    LaunchedEffect(spotifyHome.source) {
-        if (priorSource != spotifyHome.source) {
-            priorSource = spotifyHome.source
+    var priorSource by remember { mutableStateOf(personalHome.source) }
+    LaunchedEffect(personalHome.source) {
+        if (priorSource != personalHome.source) {
+            priorSource = personalHome.source
             viewModel.selectHomeChip(null)
             homeListState.scrollToItem(0)
         }
@@ -1350,7 +1351,7 @@ private fun BitChordApp(
     // The lead shelf is listening history, so opening Home after playing
     // something is exactly when it needs re-fetching.
     LaunchedEffect(currentFeed) {
-        if (currentFeed == MainViewModel.Feed.HOME && !spotifyHome.onlySpotify) viewModel.onHomeShown()
+        if (currentFeed == MainViewModel.Feed.HOME && !personalHome.personalOnly) viewModel.onHomeShown()
         // Likewise for Library: a playlist created or a song liked since it
         // was last fetched is a change to exactly this page.
         if (currentFeed == MainViewModel.Feed.LIBRARY) viewModel.onLibraryShown()
@@ -3655,12 +3656,12 @@ private fun BitChordApp(
                                 )
                             } else when ((destination as? AppDestination.Tab)?.index ?: selectedTab) {
                                 TAB_HOME -> HomeScreen(
-                                    state = if (!spotifyHome.onlySpotify && selectedHomeChip != null) visibleHomeChipFeed else selectedFeed,
+                                    state = if (!personalHome.personalOnly && selectedHomeChip != null) visibleHomeChipFeed else selectedFeed,
                                     listState = homeListState,
                                     currentSong = player.song,
                                     isPlaying = player.isPlaying,
                                     title = stringResource(R.string.listen_now),
-                                    signedIn = signedIn || spotifyHome.onlySpotify,
+                                    signedIn = signedIn || personalHome.personalOnly,
                                     onSignIn = { webSession = WebSessionMode.SIGN_IN },
                                     onItemClick = { item, shelfTitle ->
                                         val song = shelfSong(item)
@@ -3668,7 +3669,9 @@ private fun BitChordApp(
                                         // Kotlin will not smart-cast a public nullable
                                         // property declared in another module.
                                         val browseId = item.browseId
+                                        val mix = personalHome.mixes.groups.firstOrNull { it.browseId == browseId }
                                         when {
+                                            mix != null -> viewModel.openLocalGroup(mix)
                                             song != null -> playRadio(
                                                 song,
                                                 QueueSource(shelfTitle, PlaybackSourceType.HOME),
@@ -3682,36 +3685,35 @@ private fun BitChordApp(
                                         }
                                     },
                                     onItemLongPress = { item ->
-                                        if (item.browseId?.startsWith("spotify:") != true) onShelfLongPress(item)
+                                        if (item.browseId?.startsWith(MIX_PREFIX) != true) onShelfLongPress(item)
                                     },
                                     onRetry = {
-                                        if (!spotifyHome.connected && spotifyHome.onlySpotify) showSpotifyLogin = true
-                                        else spotifyHome.refresh()
-                                        if (!spotifyHome.onlySpotify) selectedHomeChip?.let(viewModel::selectHomeChip) ?: viewModel.loadHome()
+                                        personalHome.refresh()
+                                        if (!personalHome.personalOnly) selectedHomeChip?.let(viewModel::selectHomeChip) ?: viewModel.loadHome()
                                     },
-                                    refreshing = spotifyHome.refreshing || (!spotifyHome.onlySpotify && MainViewModel.Feed.HOME in refreshing),
+                                    refreshing = personalHome.refreshing || (!personalHome.personalOnly && MainViewModel.Feed.HOME in refreshing),
                                     onRefresh = {
-                                        spotifyHome.refresh()
-                                        if (!spotifyHome.onlySpotify) viewModel.refresh(MainViewModel.Feed.HOME)
+                                        personalHome.refresh()
+                                        if (!personalHome.personalOnly) viewModel.refresh(MainViewModel.Feed.HOME)
                                     },
                                     pullState = homePull,
                                     contentPadding = listPadding,
-                                    onLoadMore = if (spotifyHome.onlySpotify) null else if (selectedHomeChip != null) viewModel::loadMoreHomeChip else viewModel::loadMoreHome,
-                                    loadingMore = if (spotifyHome.onlySpotify) false else if (selectedHomeChip != null) homeChipLoadingMore else homeLoadingMore,
-                                    chips = if (spotifyHome.onlySpotify) spotifyHome.chips else homeChips,
-                                    selectedChip = if (spotifyHome.onlySpotify) spotifyHome.selected else selectedHomeChip,
+                                    onLoadMore = if (personalHome.personalOnly) null else if (selectedHomeChip != null) viewModel::loadMoreHomeChip else viewModel::loadMoreHome,
+                                    loadingMore = if (personalHome.personalOnly) false else if (selectedHomeChip != null) homeChipLoadingMore else homeLoadingMore,
+                                    chips = if (personalHome.personalOnly) personalHome.chips else homeChips,
+                                    selectedChip = if (personalHome.personalOnly) personalHome.selected else selectedHomeChip,
                                     onChipSelect = if (hideHomeChips) null else { chip ->
-                                        if (spotifyHome.onlySpotify) spotifyHome.selected = chip else viewModel.selectHomeChip(chip)
+                                        if (personalHome.personalOnly) personalHome.selected = chip else viewModel.selectHomeChip(chip)
                                         // The chip row is at the head of the feed; a new feed starts there.
                                         scope.launch { homeListState.scrollToItem(0) }
                                     },
-                                    recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents && !spotifyHome.onlySpotify,
+                                    recentlyPlayedLoading = homeRecentlyPlayedLoading && !hideRecents && !personalHome.personalOnly,
                                     topPicks = topPicks,
                                     topPicksLoading = topPicksLoading,
                                     listenerName = account?.name,
                                     // Neither shelf is drawn without its callback.
-                                    onTopPickClick = openTopPick.takeUnless { hideTopPicks || spotifyHome.onlySpotify },
-                                    onMoodClick = playMood.takeUnless { hideHomeMoods || spotifyHome.onlySpotify },
+                                    onTopPickClick = openTopPick.takeUnless { hideTopPicks || personalHome.personalOnly },
+                                    onMoodClick = playMood.takeUnless { hideHomeMoods || personalHome.personalOnly },
                                     onMoodsShowAll = { navigator.push(AppRoute.Moods) },
                                     // Nothing on Home is seen while the greeting covers it.
                                     artworkMotion = artworkMotion,
@@ -4154,7 +4156,7 @@ private fun BitChordApp(
                             }
                         },
                         refreshing = if (currentFeed == MainViewModel.Feed.HOME) {
-                            spotifyHome.refreshing || (!spotifyHome.onlySpotify && currentFeed in refreshing)
+                            personalHome.refreshing || (!personalHome.personalOnly && currentFeed in refreshing)
                         } else currentFeed != null && currentFeed in refreshing,
                         pullFraction = { currentPull?.distanceFraction ?: 0f },
                         // The same step the back gesture takes — see [goBack] —
@@ -5568,7 +5570,7 @@ private fun BitChordApp(
             // page to be pinned to that would still mean anything off-device.
             val pinnableId = target.browseId?.takeIf {
                 target.type == BrowseType.PLAYLIST &&
-                    !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX)
+                    !it.startsWith(OfflinePlaylists.PREFIX) && !it.startsWith(LocalGroups.PREFIX) && !it.startsWith(MIX_PREFIX)
             }
             // One of the offline player's own playlists, which are the user's
             // to rename and delete — all but Liked, which is the app's.
@@ -6677,7 +6679,7 @@ private fun SongSort.localizedLabel(): String = when (this) {
  */
 private fun String?.isDeviceFolder(): Boolean =
     this != null && startsWith("local:") &&
-        !startsWith(Downloads.PLAYLIST_PREFIX) && !startsWith(LocalGroups.PREFIX) &&
+        !startsWith(Downloads.PLAYLIST_PREFIX) && !startsWith(LocalGroups.PREFIX) && !startsWith(MIX_PREFIX) &&
         !startsWith(OfflinePlaylists.PREFIX)
 
 /**

@@ -1119,7 +1119,7 @@ fun SettingsScreen(
         }
 
         if (shows(SettingsCategory.CONTENT_PREFERENCES)) SearchableSettingsGroup(search, header = stringResource(R.string.content_preferences)) {
-            row("Home source", "spotify", "youtube", "blended", "mixes", "feed") {
+            row("Home source", "bitchord", "youtube", "blended", "mixes", "feed") {
                 HomeSourceSetting()
             }
             row("Smart Shuffle exclusions", "block", "genres", "disney", "nickelodeon", "recommendations") {
