@@ -250,6 +250,9 @@ fun SettingsScreen(
     val sleepTimerFadeOut by AppSettings.sleepTimerFadeOut.collectAsStateWithLifecycle()
     val dolbyAtmos by AppSettings.dolbyAtmos.collectAsStateWithLifecycle()
     val directSourceStream by AppSettings.directSourceStream.collectAsStateWithLifecycle()
+    var showNative by remember { mutableStateOf(false) }
+    val nativeConfig by com.music.bitchord.data.sources.NativeHiFi.config.collectAsStateWithLifecycle()
+    if (showNative) NativeAudioSettings { showNative = false }
     // A property of the hardware, so it is read once rather than remembered
     // against a key that can never change — see [DeviceCodecs.playsDolbyAtmos],
     // which caches the codec-list walk for the life of the process.
@@ -565,6 +568,20 @@ fun SettingsScreen(
                         onCheckedChange = AppSettings::setDirectSourceStream,
                         subtitle = stringResource(R.string.direct_source_stream_in_party).takeIf { party.inParty },
                         enabled = !party.inParty,
+                    )
+                }
+                row("Native Hi-Res", "Qobuz", "Monochrome", "FLAC", "lossless") {
+                    val providers = listOfNotNull("Qobuz".takeIf { nativeConfig.qobuz },
+                        "Monochrome".takeIf { nativeConfig.mono }).joinToString(" + ")
+                    SettingsRow(
+                        icon = SfIcons.Extension,
+                        title = "Native Hi-Res",
+                        subtitle = when {
+                            providers.isEmpty() -> "Connect Qobuz or Monochrome without a bridge"
+                            !directSourceStream || party.inParty -> "$providers · Direct streaming paused"
+                            else -> "$providers · On Lossless connections"
+                        },
+                        onClick = { showNative = true },
                     )
                 }
                 val onWifiTitle = stringResource(R.string.on_wifi)

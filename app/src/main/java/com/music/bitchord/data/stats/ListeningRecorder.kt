@@ -49,6 +49,9 @@ object ListeningRecorder {
     private var playCounted = false
     private var samplesSinceFlush = 0
 
+    @Synchronized
+    fun earlyExit(id: String): Boolean = currentId == id && !playCounted && playedThisTrack in 1000L..25000L
+
     /**
      * One tick of the player's sampler.
      *

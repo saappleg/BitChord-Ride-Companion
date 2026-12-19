@@ -382,6 +382,9 @@ object SourceRegistry {
         configId: String?,
         ceiling: AudioQuality = AppSettings.effectiveAudioQuality,
     ): Boolean {
+        if (configId == NativeHiFi.QOBUZ || configId == NativeHiFi.MONO) {
+            return NativeHiFi.enabled(configId, ceiling)
+        }
         val kind = configId?.let { config(it)?.kind } ?: return true
         return ceiling.permits(kind)
     }

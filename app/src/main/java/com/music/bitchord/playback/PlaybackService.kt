@@ -128,6 +128,7 @@ import com.music.bitchord.data.model.ShelfItem
 import com.music.bitchord.data.model.artworkAt
 import com.music.bitchord.data.model.QueueTier
 import com.music.bitchord.playback.QueueCoordinator.asQueueEntry
+import com.music.bitchord.data.sources.NativeHiFi
 import com.music.bitchord.data.sources.SourceRegistry
 import com.music.bitchord.download.Downloads
 import java.util.concurrent.ConcurrentHashMap
@@ -1892,7 +1893,7 @@ class PlaybackService : MediaLibraryService() {
                 val sourceName = if (directYouTube) {
                     "YouTube"
                 } else {
-                    stream.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+                    stream.sourceConfigId?.let { NativeHiFi.name(it) ?: SourceRegistry.config(it)?.displayName }
                         ?: configId?.let { SourceRegistry.config(it)?.displayName }
                         ?: "Source"
                 }
@@ -1975,7 +1976,7 @@ class PlaybackService : MediaLibraryService() {
                 // the lossy stream still coming out of the speaker. The real
                 // open, moments later, records it.
                 val proving = QualityUpgrade.isAuditioning(videoId)
-                val sourceName = upgraded.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+                val sourceName = upgraded.sourceConfigId?.let { NativeHiFi.name(it) ?: SourceRegistry.config(it)?.displayName }
                     ?: "Upgrade"
                 if (!proving) {
                     NerdStats.onSourceStream(videoId, upgraded.format, sourceName)
@@ -2028,7 +2029,7 @@ class PlaybackService : MediaLibraryService() {
                 // Only when the format states something. A plain YouTube choice
                 // is remembered with an empty one, and writing that over a
                 // claim some other path made would be worse than saying nothing.
-                val sourceName = serving.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+                val sourceName = serving.sourceConfigId?.let { NativeHiFi.name(it) ?: SourceRegistry.config(it)?.displayName }
                     ?: if (StreamChoice.isSubstitute(videoId)) "Module" else "YouTube"
                 if (serving.format != StreamFormat()) {
                     NerdStats.onSourceStream(videoId, serving.format, sourceName)
@@ -2139,7 +2140,7 @@ class PlaybackService : MediaLibraryService() {
             }
             when (won) {
                 is Resolved.Module -> {
-                    val sourceName = won.stream.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+                    val sourceName = won.stream.sourceConfigId?.let { NativeHiFi.name(it) ?: SourceRegistry.config(it)?.displayName }
                         ?: "Module"
                     NerdStats.onSourceStream(videoId, won.stream.format, sourceName)
                     NerdStats.recordSource(videoId, sourceName)
@@ -3927,19 +3928,13 @@ class PlaybackService : MediaLibraryService() {
         smartJob = scope.launch {
             val played = (active.currentMediaItemIndex downTo 0)
                 .take(16).map { active.getMediaItemAt(it).toSong() }
-            val history = withTimeoutOrNull(4000L) {
-                YtMusicRepository.recentHistory().getOrNull()
-            }.orEmpty().take(30)
-            val seeds = (history + played).filterNot { it.isPodcast || it.isSmartSuggestion }
-                .distinctBy { it.videoId }.shuffled().take(3)
-            val excluded = history + played + previousPicks.toList()
-            val candidates = seeds.map { seed ->
-                async(Dispatchers.IO) {
-                    withTimeoutOrNull(8000L) {
-                        runCatching { loadAutoplayTracks(excluded, seed, 12).getOrNull() }.getOrNull()
-                    }.orEmpty()
-                }
-            }.awaitAll().flatten().filterNot { it.isPodcast }.shuffled()
+            val candidates = try {
+                PersonalMix.ranked(this@PlaybackService, played, previousPicks.toList())
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                return@launch
+            }
             if (candidates.isEmpty()) return@launch
             while (crossfade?.isTransitioning() == true) delay(100L)
             if (!isActive || player !== active || current !== active.currentMediaItem ||
@@ -3953,7 +3948,7 @@ class PlaybackService : MediaLibraryService() {
                 queued.none { QueueBuilder.isSameRecording(it, song) } &&
                     catalog.none { it.videoId == song.videoId }
             } ?: return@launch
-            val suggestion = pick.copy(queueEntryId = "smart:" + UUID.randomUUID(), radioName = null)
+            val suggestion = pick.copy(queueTier = QueueTier.AUTOPLAY, queueEntryId = "smart:" + UUID.randomUUID(), radioName = null)
             active.addMediaItem(index, suggestion.toMediaItem())
             previousPicks.addLast(pick)
             if (previousPicks.size > 40) previousPicks.removeFirst()
@@ -5066,6 +5061,10 @@ class PlaybackService : MediaLibraryService() {
         // id doesn't change: repeat-one plays the same song again, and without
         // this the second play through is a continuation of the first and is
         // never counted.
+        if (reason == Player.MEDIA_ITEM_TRANSITION_REASON_SEEK && !ListenTogether.state.value.inParty) {
+            listenBrainzSong?.takeIf { it.videoId != mediaItem?.mediaId && ListeningRecorder.earlyExit(it.videoId) }
+                ?.let { PersonalMix.skipped(this, it) }
+        }
         ListeningRecorder.onStopped()
         val newSong = mediaItem?.toSong()
         val durationMs = exoPlayer.duration.takeIf { it > 0 }
@@ -6319,7 +6318,7 @@ class PlaybackService : MediaLibraryService() {
                     .withResolvedStreamType(stream.url)
                     .build(),
             )
-            val upgradedSourceName = stream.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+            val upgradedSourceName = stream.sourceConfigId?.let { NativeHiFi.name(it) ?: SourceRegistry.config(it)?.displayName }
                 ?: "Upgrade"
             NerdStats.onSourceStream(mediaId, stream.format, upgradedSourceName)
             NerdStats.recordSource(mediaId, upgradedSourceName)
@@ -6755,7 +6754,7 @@ class PlaybackService : MediaLibraryService() {
             // keep calling the fallback lossless after the upgrade it
             // borrowed that claim from got reverted.
             if (previousFormat != null) {
-                val prevSource = StreamChoice.of(mediaId)?.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+                val prevSource = StreamChoice.of(mediaId)?.sourceConfigId?.let { NativeHiFi.name(it) ?: SourceRegistry.config(it)?.displayName }
                     ?: if (StreamChoice.isSubstitute(mediaId)) "Module" else "YouTube"
                 NerdStats.onSourceStream(mediaId, previousFormat, prevSource)
             } else {
@@ -7193,7 +7192,7 @@ class PlaybackService : MediaLibraryService() {
         val uri = mediaItem?.localConfiguration?.uri
         if (uri != null) {
             QualityUpgrade.forcedStream(uri)?.let { upgraded ->
-                val name = upgraded.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+                val name = upgraded.sourceConfigId?.let { NativeHiFi.name(it) ?: SourceRegistry.config(it)?.displayName }
                 if (!name.isNullOrBlank()) return name
             }
         }
@@ -7212,7 +7211,7 @@ class PlaybackService : MediaLibraryService() {
 
         // 4. Stream substitution (e.g. YouTube substituted by addon)
         StreamChoice.of(id)?.let { serving ->
-            val name = serving.sourceConfigId?.let { SourceRegistry.config(it)?.displayName }
+            val name = serving.sourceConfigId?.let { NativeHiFi.name(it) ?: SourceRegistry.config(it)?.displayName }
                 ?: if (StreamChoice.isSubstitute(id)) "Module" else null
             if (!name.isNullOrBlank()) return name
         }

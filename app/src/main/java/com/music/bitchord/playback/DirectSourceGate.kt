@@ -5,6 +5,7 @@ import com.music.bitchord.data.TrackLog
 import com.music.bitchord.data.YtMusicRepository
 import com.music.bitchord.data.listentogether.ListenTogether
 import com.music.bitchord.data.settings.AppSettings
+import com.music.bitchord.data.sources.NativeHiFi
 import com.music.bitchord.data.sources.SourceResolver
 import com.music.bitchord.data.sources.SourceStream
 import com.music.bitchord.data.sources.StreamFormat
@@ -83,7 +84,8 @@ object DirectSourceGate {
      */
     fun isActive(): Boolean =
         AppSettings.directSourceStream.value && !ListenTogether.state.value.inParty &&
-            SourceResolver.directAddons().isNotEmpty()
+            (NativeHiFi.enabled(NativeHiFi.QOBUZ) || NativeHiFi.enabled(NativeHiFi.MONO) ||
+                SourceResolver.directAddons().isNotEmpty())
 
     private data class Open(val playing: Set<String>, val next: String?)
 
@@ -125,8 +127,8 @@ object DirectSourceGate {
     suspend fun awaitOpen(mediaId: String) {
         if (bypass.get() == true || !isActive() || open.value.admits(mediaId)) return
         TrackLog.d(TAG, "holding $mediaId until it is within ${WINDOW_MS / 1000}s of playing", about = mediaId)
-        combine(open, AppSettings.directSourceStream, ListenTogether.state) { state, on, party ->
-            !on || party.inParty || state.admits(mediaId)
+        combine(open, AppSettings.directSourceStream, ListenTogether.state, NativeHiFi.config) { state, on, party, _ ->
+            !on || party.inParty || !isActive() || state.admits(mediaId)
         }
             .first { it }
         TrackLog.d(TAG, "released $mediaId", about = mediaId)

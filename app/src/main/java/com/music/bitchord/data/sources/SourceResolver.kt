@@ -441,7 +441,8 @@ object SourceResolver {
     ): SourceStream? = coroutineScope {
         if (target.title.isBlank() || target.isVideo) return@coroutineScope null
         val addons = directAddons()
-        if (addons.isEmpty()) return@coroutineScope null
+        val native = NativeHiFi.enabled(NativeHiFi.MONO) || NativeHiFi.enabled(NativeHiFi.QOBUZ)
+        if (!native && addons.isEmpty()) return@coroutineScope null
         // Never allowed to fail: a child of this scope that throws takes the
         // addon search down with it, and a missing runtime is not worth that.
         val length = lengthOf?.takeIf { target.durationSec == null }?.let { fetch ->
@@ -456,6 +457,11 @@ object SourceResolver {
             }
         }
         val found = try {
+            if (native) {
+                val wanted = target.copy(durationSec = target.durationSec ?: length?.await())
+                NativeHiFi.resolve(wanted)?.let { return@coroutineScope it }
+            }
+            if (addons.isEmpty()) return@coroutineScope null
             bestAcross(
                 addons,
                 target,
