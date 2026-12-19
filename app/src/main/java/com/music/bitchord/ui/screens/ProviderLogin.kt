@@ -43,10 +43,18 @@ private val playbackIdScript = """
 
 @SuppressLint("SetJavaScriptEnabled")
 @Composable
-internal fun MonochromeLogin(onDismiss: () -> Unit, onSession: (String) -> Unit) {
+internal fun ProviderLogin(qobuz: Boolean, onDismiss: () -> Unit, onSession: (String) -> Unit) {
+    val origin = if (qobuz) "play.qobuz.com" else "monochrome.st"
+    val script = if (qobuz) """
+        (() => {
+          if (location.origin !== 'https://play.qobuz.com') return [];
+          const user = localStorage.getItem('localuser') || sessionStorage.getItem('localuser');
+          return user ? [user] : [];
+        })()
+    """.trimIndent() else playbackIdScript
     var browser by remember { mutableStateOf<WebView?>(null) }
-    var host by remember { mutableStateOf("monochrome.st") }
-    var message by remember { mutableStateOf("Sign in, then tap Use session. Start a song if needed.") }
+    var host by remember { mutableStateOf(origin) }
+    var message by remember { mutableStateOf(if (qobuz) "Sign in, then tap Use session to link your Qobuz account." else "Sign in, then tap Use session. Start a song if needed.") }
     Dialog(onDismissRequest = onDismiss, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Surface(Modifier.fillMaxSize()) {
             Column(Modifier.safeDrawingPadding().imePadding()) {
@@ -55,14 +63,16 @@ internal fun MonochromeLogin(onDismiss: () -> Unit, onSession: (String) -> Unit)
                     TextButton(onClick = { browser?.reload() }) { Text("Reload") }
                     TextButton(onClick = {
                         val view = browser ?: return@TextButton
-                        if (!isMonochromePage(view.url)) {
-                            message = "Finish signing in and return to monochrome.st."
+                        if (!isProviderPage(view.url, origin)) {
+                            message = "Finish signing in and return to $origin."
                             return@TextButton
                         }
-                        view.evaluateJavascript(playbackIdScript) { result ->
-                            if (browser === view && isMonochromePage(view.url)) {
+                        view.evaluateJavascript(script) { result ->
+                            if (browser === view && isProviderPage(view.url, origin)) {
                                 val id = runCatching { JSONArray(result).getString(0) }.getOrNull()
-                                if (id.isNullOrBlank()) message = "No playback session yet. Play a song here, then tap Use session again."
+                                if (qobuz && (id.isNullOrBlank() || qobuzInput(id)?.token.isNullOrBlank())) {
+                                    message = "No Qobuz session found. Finish sign-in or use the manual fields."
+                                } else if (id.isNullOrBlank()) message = "No playback session yet. Play a song here, then tap Use session again."
                                 else onSession(id)
                             }
                         }
@@ -88,7 +98,7 @@ internal fun MonochromeLogin(onDismiss: () -> Unit, onSession: (String) -> Unit)
                                     host = url?.toHttpUrlOrNull()?.host.orEmpty()
                                 }
                             }
-                            loadUrl("https://monochrome.st/")
+                            loadUrl(if (qobuz) "https://play.qobuz.com/login" else "https://monochrome.st/")
                         }
                     },
                     onRelease = { browser = null; it.stopLoading(); it.destroy() }
@@ -98,7 +108,7 @@ internal fun MonochromeLogin(onDismiss: () -> Unit, onSession: (String) -> Unit)
     }
 }
 
-internal fun isMonochromePage(raw: String?): Boolean {
+internal fun isProviderPage(raw: String?, origin: String): Boolean {
     val url = raw?.toHttpUrlOrNull() ?: return false
-    return url.isHttps && url.host == "monochrome.st" && url.port == 443
+    return url.isHttps && url.host == origin && url.port == 443
 }
