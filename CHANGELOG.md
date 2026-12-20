@@ -1,5 +1,10 @@
 # Changelog
 
+## 1.11.9 — Ride Companion search selection
+
+- Fixes passenger Play and Add to queue by indexing tracks and collections returned from BitChord search.
+- Keeps collection browsing and queue additions limited to tracks returned by an opened search collection.
+
 ## 1.11.1 — Upstream sync, connection eviction fix, and sync workflow hardening
 
 - Synced upstream BitChord through commit `7fea3d1` (`v1.11.1`) while preserving the Ride Companion Media3 passenger bridge and fork-only signed release feed.

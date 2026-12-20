@@ -11420,13 +11420,15 @@ class PlaybackService : MediaLibraryService() {
         }
 
         private fun isSearchBrowseResult(browseId: String): Boolean =
-            searchBrowseResults.values.any { results -> results.any { it.browseId == browseId } }
+            hasRideCompanionSearchBrowseResult(browseId, searchBrowseResults.values)
 
         private fun searchSongResult(mediaId: String): Song? =
-            searchResults.values.asSequence().flatten().firstOrNull { it.videoId == mediaId }
-                ?: searchBrowseResults.values.asSequence().flatten()
-                    .flatMap { searchBrowseSongs[it.browseId].orEmpty().asSequence() }
-                    .firstOrNull { it.videoId == mediaId }
+            findRideCompanionSearchSong(
+                mediaId = mediaId,
+                searchResults = searchResults.values,
+                searchBrowseResults = searchBrowseResults.values,
+                searchBrowseSongs = searchBrowseSongs,
+            )
 
         private fun isSearchSongResult(mediaId: String): Boolean = searchSongResult(mediaId) != null
 
@@ -11756,9 +11758,15 @@ class PlaybackService : MediaLibraryService() {
             return
         }
         while (searchRanked.size >= MAX_AUTO_SEARCH_CACHE_ENTRIES) {
-            searchRanked.remove(searchRanked.keys.firstOrNull() ?: break)
+            val evictedQuery = searchRanked.keys.firstOrNull() ?: break
+            searchRanked.remove(evictedQuery)
+            searchResults.remove(evictedQuery)
+            searchBrowseResults.remove(evictedQuery)
         }
         searchRanked[query] = ranked
+        // Ride Companion's Media3 calls validate against these indexes before selecting or queuing.
+        searchResults[query] = rideCompanionSearchSongs(ranked)
+        searchBrowseResults[query] = rideCompanionSearchBrowseItems(ranked)
         ranked.forEach { r -> r.song?.let { songCache[it.videoId] = it } }
     }
 
@@ -12890,6 +12898,38 @@ private fun String.writtenWithoutSpaces(): Boolean = any { Character.UnicodeScri
 private const val RIDE_COMPANION_PACKAGE = "com.ridecompanion.app"
 
 internal fun isRideCompanionController(packageName: String): Boolean = packageName == RIDE_COMPANION_PACKAGE
+
+/** The track and collection rows a passenger may choose from a stored search. */
+internal fun rideCompanionSearchSongs(results: Iterable<SearchResult>): List<Song> =
+    results.mapNotNull { result ->
+        when (result) {
+            is SearchResult.Track -> result.song
+            is SearchResult.TopTrack -> result.song
+            is SearchResult.Browse -> null
+        }
+    }
+
+internal fun rideCompanionSearchBrowseItems(results: Iterable<SearchResult>): List<BrowseItem> =
+    results.mapNotNull { (it as? SearchResult.Browse)?.item }
+
+internal fun hasRideCompanionSearchBrowseResult(
+    browseId: String,
+    searchBrowseResults: Iterable<Iterable<BrowseItem>>,
+): Boolean = browseId.isNotBlank() &&
+    searchBrowseResults.asSequence().flatMap { it.asSequence() }.any { it.browseId == browseId }
+
+internal fun findRideCompanionSearchSong(
+    mediaId: String,
+    searchResults: Iterable<Iterable<Song>>,
+    searchBrowseResults: Iterable<Iterable<BrowseItem>>,
+    searchBrowseSongs: Map<String, List<Song>>,
+): Song? {
+    if (mediaId.isBlank()) return null
+    return searchResults.asSequence().flatMap { it.asSequence() }.firstOrNull { it.videoId == mediaId }
+        ?: searchBrowseResults.asSequence().flatMap { it.asSequence() }
+            .flatMap { searchBrowseSongs[it.browseId].orEmpty().asSequence() }
+            .firstOrNull { it.videoId == mediaId }
+}
 
 /**
  * Only this app, Ride Companion, its system media surfaces, the automotive/assistant
