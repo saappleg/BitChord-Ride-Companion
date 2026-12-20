@@ -1,6 +1,13 @@
 package com.music.bitchord.playback
 
+import com.music.bitchord.data.model.BrowseItem
+import com.music.bitchord.data.model.BrowseType
+import com.music.bitchord.data.model.SearchResult
+import com.music.bitchord.data.model.Song
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -46,4 +53,44 @@ class MediaSessionAuthorizationTest {
         assertFalse(isRideCompanionController("com.google.android.projection.gearhead"))
         assertFalse(isRideCompanionController("com.android.systemui"))
     }
+
+    @Test
+    fun `search indexing makes returned tracks and collections selectable`() {
+        val song = testSong("song-1")
+        val topSong = testSong("top-song-1")
+        val collection = testBrowseItem("browse-1")
+        val results = listOf(SearchResult.Track(song), SearchResult.TopTrack(topSong), SearchResult.Browse(collection))
+        val indexedSongs = rideCompanionSearchSongs(results)
+        val indexedCollections = rideCompanionSearchBrowseItems(results)
+
+        assertEquals(listOf(song, topSong), indexedSongs)
+        assertEquals(listOf(collection), indexedCollections)
+        assertSame(song, findRideCompanionSearchSong("song-1", listOf(indexedSongs), emptyList(), emptyMap()))
+        assertSame(topSong, findRideCompanionSearchSong("top-song-1", listOf(indexedSongs), emptyList(), emptyMap()))
+        assertNull(findRideCompanionSearchSong("not-returned", listOf(indexedSongs), emptyList(), emptyMap()))
+        assertTrue(hasRideCompanionSearchBrowseResult("browse-1", listOf(indexedCollections)))
+        assertFalse(hasRideCompanionSearchBrowseResult("not-returned", listOf(indexedCollections)))
+    }
+
+    @Test
+    fun `only tracks from a returned and opened collection are selectable`() {
+        val collection = testBrowseItem("playlist-1")
+        val child = testSong("song-in-playlist")
+        val browseSongs = mapOf(collection.browseId to listOf(child))
+        val browseResults = listOf(listOf(collection))
+
+        assertSame(child, findRideCompanionSearchSong("song-in-playlist", emptyList(), browseResults, browseSongs))
+        assertNull(findRideCompanionSearchSong("song-not-in-playlist", emptyList(), browseResults, browseSongs))
+        assertFalse(hasRideCompanionSearchBrowseResult("unrelated-playlist", browseResults))
+    }
+
+    private fun testSong(id: String) = Song(id, "Title $id", "Artist", null)
+
+    private fun testBrowseItem(id: String) = BrowseItem(
+        browseId = id,
+        title = "Collection $id",
+        subtitle = "Artist",
+        thumbnailUrl = null,
+        type = BrowseType.PLAYLIST,
+    )
 }
