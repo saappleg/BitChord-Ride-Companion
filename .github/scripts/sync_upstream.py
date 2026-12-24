@@ -6,6 +6,7 @@ from __future__ import annotations
 import os
 import re
 import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 from pathlib import Path
 
@@ -27,6 +28,28 @@ APPLY_DELTA_PATHS = {
 }
 
 UPDATE_CHECKER_PATH = "app/src/main/java/com/music/bitchord/data/AppUpdateChecker.kt"
+SOURCES_PATH = "app/src/main/java/com/music/bitchord/ui/screens/SourcesScreen.kt"
+
+# Review of upstream 7709344 (BitChord 1.12) against fork 46f6ef8.
+# A reviewed resolution applies only to exactly these three-way blob inputs.
+# Any later overlapping edits require a fresh review rather than losing changes.
+REVIEWED_CONFLICTS = {
+    "README.md": (
+        "1a8a7e7f21c24d62c19ce74f8348cf8e22b39fbb",
+        "7c128d3d4072bcf231672db2c85def7a9064a6d2",
+        "28a94f03c2611711b8dc969d813ec4ac09603f8d",
+    ),
+    UPDATE_CHECKER_PATH: (
+        "77ca2c6766e58fe8d1595f63474f51fc894056b3",
+        "216cdc8b010e89d84d8a08316039d3b427483e91",
+        "261a8a94c40a79b614734efe994e01de34c22b95",
+    ),
+    SOURCES_PATH: (
+        "e76b63df35e98c6697b72b9de0e003acdda4ad64",
+        "b2a34e62551a30ee24fcc206896446c6a4bbbb84",
+        "6dd5a94ee950cb89bfe86d0cbc79e9dd21cf9f4e",
+    ),
+}
 
 
 class SyncError(SystemExit):
@@ -552,6 +575,7 @@ def validate_update_checker(source: str) -> None:
 
     for forbidden_symbol in (
         "RELEASE_REPOS",
+        "RELEASE_REPO",
         "LATEST_RELEASE_URL",
         "RECENT_RELEASES_URL",
     ):
@@ -762,9 +786,86 @@ def resolve_update_checker(path: str, merge_base: str, fork_base: str) -> None:
     git("add", "--", path)
 
 
+def reviewed_conflict_matches(path: str) -> bool:
+    expected = REVIEWED_CONFLICTS.get(path)
+    if expected is None:
+        return False
+    actual = tuple(git("rev-parse", f":{stage}:{path}", check=False).stdout.strip()
+                   for stage in (1, 2, 3))
+    return actual == expected
+
+
+def resolve_reviewed_conflict(path: str) -> None:
+    if not reviewed_conflict_matches(path):
+        raise SyncError(f"Unreviewed changes in {path}; manual conflict review is required.")
+
+    if path == UPDATE_CHECKER_PATH:
+        # Upstream 1.12 only changes its release repository selection and removes
+        # the multi-repo helper. The fork deliberately owns release discovery;
+        # retaining its existing checker preserves the signed feed and test helpers.
+        resolved = git("show", f":2:{path}").stdout
+        validate_update_checker(resolved)
+    else:
+        # Merge non-conflicting upstream edits as well as the fork changes.
+        # Only the exact, reviewed conflict sides are selected.
+        with tempfile.TemporaryDirectory() as directory:
+            files = []
+            for stage in (2, 1, 3):
+                file = Path(directory) / str(stage)
+                file.write_text(git("show", f":{stage}:{path}").stdout, encoding="utf-8")
+                files.append(str(file))
+            merge = git("merge-file", "-p", "--ours" if path == "README.md" else "--theirs",
+                        *files, check=False)
+        if merge.returncode != 0:
+            raise SyncError(f"Could not resolve reviewed conflict: {path}")
+        resolved = merge.stdout
+        if path == "README.md":
+            # Keep fork badges/downloads while adopting the upstream repo's new home.
+            resolved = resolved.replace("github.com/kushagrasinghx/BitChord",
+                                        "github.com/TeamBitChord/BitChord")
+            resolved = resolved.replace("[kushagrasinghx/BitChord]", "[TeamBitChord/BitChord]")
+        elif path == SOURCES_PATH:
+            # Preserve upstream's in-dialog exception reporting, AND the fork's
+            # IO dispatch for source rebuild/proxy reconfiguration. Keep the
+            # busy flag correct on both test-only and save paths.
+            old = """                val stored = runCatching {
+                    if (isNew) SourceRegistry.add(found) else SourceRegistry.update(found)
+                }
+                if (stored.isSuccess) {
+                    onSaved()
+                } else {
+                    statusIsGood = false
+                    status = stored.exceptionOrNull()?.message ?: unreadable
+                    busy = false
+                }
+            }"""
+            new = """                val stored = withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (isNew) SourceRegistry.add(found) else SourceRegistry.update(found)
+                    }
+                }
+                busy = false
+                if (stored.isSuccess) {
+                    onSaved()
+                } else {
+                    statusIsGood = false
+                    status = stored.exceptionOrNull()?.message ?: unreadable
+                }
+            } else {
+                busy = false
+            }"""
+            if resolved.count(old) != 1:
+                raise SyncError(f"Reviewed source editor hunk changed in {path}")
+            resolved = resolved.replace(old, new)
+
+    Path(path).write_text(resolved, encoding="utf-8")
+    git("add", "--", path)
+
+
 def can_resolve_path(path: str) -> bool:
     return (
-        path == "build.gradle.kts"
+        reviewed_conflict_matches(path)
+        or path == "build.gradle.kts"
         or path.startswith(".github/workflows/")
         or path in FORK_OWNED_SCRIPTS
         or path.startswith("web/")
@@ -808,7 +909,9 @@ def run_sync(github_output_path: str | None = None) -> int:
             )
 
         for path in conflicts:
-            if path == "build.gradle.kts":
+            if reviewed_conflict_matches(path):
+                resolve_reviewed_conflict(path)
+            elif path == "build.gradle.kts":
                 git("checkout", "--theirs", "--", path)
                 git("add", "--", path)
             elif path.startswith(".github/workflows/"):
