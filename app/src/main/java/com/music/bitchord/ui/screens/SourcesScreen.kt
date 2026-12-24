@@ -1209,11 +1209,22 @@ internal fun SourceEditorAlert(
             // eviction complete off the main thread before onSaved() dismisses
             // the editor and triggers follow-up probes.
             if (thenSave) {
-                withContext(Dispatchers.IO) {
-                    if (isNew) SourceRegistry.add(found) else SourceRegistry.update(found)
+                // Storing a source rebuilds its client and reconfigures the
+                // proxy, and a throw from either must not take the app down
+                // from a settings dialog: it is reported in place, like a
+                // failed test, and nothing is half-saved.
+                val stored = withContext(Dispatchers.IO) {
+                    runCatching {
+                        if (isNew) SourceRegistry.add(found) else SourceRegistry.update(found)
+                    }
                 }
                 busy = false
-                onSaved()
+                if (stored.isSuccess) {
+                    onSaved()
+                } else {
+                    statusIsGood = false
+                    status = stored.exceptionOrNull()?.message ?: unreadable
+                }
             } else {
                 busy = false
             }
