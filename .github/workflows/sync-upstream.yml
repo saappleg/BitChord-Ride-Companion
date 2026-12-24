@@ -96,6 +96,8 @@ jobs:
         run: |
           set -euo pipefail
           tag="$(cat sync-candidate/release-tag.txt)"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           gh auth setup-git
           git fetch --no-tags origin main:refs/remotes/origin/main
           if git ls-remote --exit-code origin "refs/tags/$tag" >/dev/null 2>&1; then
