@@ -4,6 +4,12 @@ on:
   schedule:
     - cron: "37 * * * *"
   workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/sync-upstream.yml'
+      - '.github/scripts/sync_upstream.py'
+      - '.github/scripts/test_*.py'
 
 concurrency:
   group: bitChord-upstream-sync
