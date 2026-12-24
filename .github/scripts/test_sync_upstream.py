@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -323,6 +324,35 @@ class SyncUpstreamTest(unittest.TestCase):
                 self.assertEqual("sync_needed=false\n", out_file2.read_text(encoding="utf-8"))
             finally:
                 os.chdir(prev_cwd)
+
+    def test_reviewed_conflicts_are_guarded_by_all_three_blob_ids(self) -> None:
+        path = sync_upstream.SOURCES_PATH
+        expected = sync_upstream.REVIEWED_CONFLICTS[path]
+
+        def fake_git(*args, **kwargs):
+            stage = int(args[1][1])
+            return subprocess.CompletedProcess(args, 0, expected[stage - 1] + "\n", "")
+
+        with patch.object(sync_upstream, "git", side_effect=fake_git):
+            self.assertTrue(sync_upstream.reviewed_conflict_matches(path))
+            self.assertTrue(sync_upstream.can_resolve_path(path))
+        for stage in range(3):
+            changed = list(expected)
+            changed[stage] = "0" * 40
+            with patch.object(sync_upstream, "git", side_effect=[
+                subprocess.CompletedProcess([], 0, value + "\n", "") for value in changed
+            ]):
+                self.assertFalse(sync_upstream.can_resolve_path(path))
+        with patch.object(sync_upstream, "reviewed_conflict_matches", return_value=False):
+            with self.assertRaises(sync_upstream.SyncError):
+                sync_upstream.resolve_reviewed_conflict(path)
+
+    def test_singular_upstream_release_repo_is_not_a_valid_fork_feed(self) -> None:
+        repo = Path(__file__).resolve().parents[2]
+        checker = (repo / sync_upstream.UPDATE_CHECKER_PATH).read_text(encoding="utf-8")
+        checker = checker.replace('private val latestReleaseUrl =', 'private val RELEASE_REPO = "other/repo"\n    private val latestReleaseUrl =')
+        with self.assertRaises(sync_upstream.SyncError):
+            sync_upstream.validate_update_checker(checker)
 
     def test_current_repo_update_checker_and_gradle_feeds_pass_validation(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
