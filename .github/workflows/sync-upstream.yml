@@ -10,6 +10,7 @@ on:
       - '.github/workflows/sync-upstream.yml'
       - '.github/scripts/sync_upstream.py'
       - '.github/scripts/test_*.py'
+      - '.github/scripts/fork-release-request.txt'
 
 concurrency:
   group: bitChord-upstream-sync
@@ -52,6 +53,16 @@ jobs:
           git remote add upstream https://github.com/kushagrasinghx/BitChord.git
           git fetch --no-tags upstream main:refs/remotes/upstream/main
           python3 .github/scripts/sync_upstream.py
+
+      - name: Verify fork Listen Together configuration
+        run: |
+          python3 - <<'PY'
+          import sys
+          from pathlib import Path
+          sys.path.insert(0, ".github/scripts")
+          from sync_upstream import validate_listen_together_defaults
+          validate_listen_together_defaults(Path("app/build.gradle.kts").read_text(), Path("tv/build.gradle.kts").read_text())
+          PY
 
       - name: Test the synced fork and build a production APK
         if: steps.sync.outputs.sync_needed == 'true'
