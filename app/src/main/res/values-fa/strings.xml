@@ -1545,4 +1545,14 @@
     <string name="connect_download_pc_subtitle">برنامهٔ دسکتاپ، رایگان در GitHub</string>
     <string name="ride_companion_search_title">موسیقی را روی تبلت جستجو کنید</string>
     <string name="ride_companion_search_subtitle">از Ride Companion برای پیدا کردن و انتخاب موسیقی استفاده کنید.</string>
+    <string name="remote_jam_browser_title">Remote Jam · مهمان‌های مرورگر</string>
+    <string name="remote_jam_browser_intro">از فردی دعوت کنید تا از طریق مرورگر خود آهنگ درخواست کند. نیازی به نصب BitChord یا ساخت حساب نیست. مهمان‌ها می‌توانند آهنگ درحال‌پخش دورهمی را ببینند و آهنگ جست‌وجو کنند، اما نمی‌توانند در مرورگر موسیقی گوش دهند یا پخش را کنترل کنند.</string>
+    <string name="remote_jam_browser_footer">هر دعوت خصوصی و مخصوص یک مهمان است و پس از شش ساعت یا با پایان دورهمی در برنامه یا قطع اتصال منقضی می‌شود. آن را فقط با فردی که به او اعتماد دارید به اشتراک بگذارید. شنوندگان در برنامه می‌توانند با منابع صوتی خود به همگام‌سازی صدا ادامه دهند.</string>
+    <string name="remote_jam_browser_closed">اتصال یکی از مهمان‌ها بسته شد. برای اتصال دوباره دعوت تازه‌ای ایجاد کنید.</string>
+    <string name="remote_jam_new_guest">دعوت مهمان جدید</string>
+    <string name="remote_jam_end_all">پایان همه</string>
+    <string name="remote_jam_end_guest">پایان دعوت</string>
+    <string name="remote_jam_share">اشتراک‌گذاری پیوند مهمان</string>
+    <string name="remote_jam_connecting">در حال اتصال به سرور واسط مهمان‌ها…</string>
+    <string name="remote_jam_guest_number">مهمان %1$d · درخواست‌ها: %2$d</string>
 </resources>

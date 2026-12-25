@@ -1820,4 +1820,14 @@
     <string name="connect_download_pc_subtitle">Приложение для компьютера, бесплатно на GitHub</string>
     <string name="ride_companion_search_title">Ищите музыку на планшете</string>
     <string name="ride_companion_search_subtitle">Используйте Ride Companion, чтобы найти музыку и выбрать её</string>
+    <string name="remote_jam_browser_title">Remote Jam · Гости в браузере</string>
+    <string name="remote_jam_browser_intro">Пригласите кого-нибудь заказывать песни через браузер. Устанавливать BitChord или создавать аккаунт не нужно. Гости могут видеть текущий трек вечеринки и искать песни, но не могут слушать музыку в браузере или управлять воспроизведением.</string>
+    <string name="remote_jam_browser_footer">Каждое приглашение является приватным, рассчитано на одного гостя и действует шесть часов либо до завершения вечеринки в приложении или подключения. Делитесь им только с теми, кому доверяете. Слушатели в приложении могут и дальше синхронизировать звук с помощью собственных источников.</string>
+    <string name="remote_jam_browser_closed">Соединение гостя закрыто. Создайте новое приглашение для повторного подключения.</string>
+    <string name="remote_jam_new_guest">Новое приглашение</string>
+    <string name="remote_jam_end_all">Завершить все</string>
+    <string name="remote_jam_end_guest">Завершить приглашение</string>
+    <string name="remote_jam_share">Поделиться ссылкой для гостя</string>
+    <string name="remote_jam_connecting">Подключение к гостевому ретранслятору…</string>
+    <string name="remote_jam_guest_number">Гость %1$d · Запросы: %2$d</string>
 </resources>

@@ -1687,4 +1687,14 @@
     <string name="connect_download_pc_subtitle">Ứng dụng máy tính, miễn phí trên GitHub</string>
     <string name="ride_companion_search_title">Tìm nhạc trên máy tính bảng</string>
     <string name="ride_companion_search_subtitle">Dùng Ride Companion để tìm và chọn nhạc</string>
+    <string name="remote_jam_browser_title">Remote Jam · Khách dùng trình duyệt</string>
+    <string name="remote_jam_browser_intro">Mời người khác yêu cầu bài hát bằng trình duyệt. Không cần cài BitChord hoặc tạo tài khoản. Khách có thể xem bài đang phát trong phòng và tìm bài hát, nhưng không thể nghe nhạc trong trình duyệt hay điều khiển phát lại.</string>
+    <string name="remote_jam_browser_footer">Mỗi lời mời là riêng tư, chỉ dành cho một khách và hết hạn sau sáu giờ hoặc khi phòng trong ứng dụng hay kết nối kết thúc. Chỉ chia sẻ với người bạn tin tưởng. Người nghe trong ứng dụng vẫn có thể đồng bộ âm thanh bằng nguồn nhạc của riêng họ.</string>
+    <string name="remote_jam_browser_closed">Kết nối của một khách đã đóng. Tạo lời mời mới để khách kết nối lại.</string>
+    <string name="remote_jam_new_guest">Lời mời khách mới</string>
+    <string name="remote_jam_end_all">Kết thúc tất cả</string>
+    <string name="remote_jam_end_guest">Kết thúc lời mời</string>
+    <string name="remote_jam_share">Chia sẻ liên kết cho khách</string>
+    <string name="remote_jam_connecting">Đang kết nối máy chủ chuyển tiếp cho khách…</string>
+    <string name="remote_jam_guest_number">Khách %1$d · Yêu cầu: %2$d</string>
 </resources>

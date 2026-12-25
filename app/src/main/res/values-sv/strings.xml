@@ -1641,4 +1641,14 @@
     <string name="connect_download_pc_subtitle">Datorappen, gratis på GitHub</string>
     <string name="ride_companion_search_title">Sök efter musik på surfplattan</string>
     <string name="ride_companion_search_subtitle">Använd Ride Companion för att hitta och välja musik.</string>
+    <string name="remote_jam_browser_title">Remote Jam · Gäster i webbläsaren</string>
+    <string name="remote_jam_browser_intro">Bjud in någon att önska låtar från sin webbläsare. De behöver varken installera BitChord eller ha ett konto. Gäster kan se den aktuella låten i sessionen och söka efter låtar, men kan inte lyssna på musik i webbläsaren eller styra uppspelningen.</string>
+    <string name="remote_jam_browser_footer">Varje inbjudan är privat, gäller en enda gäst och upphör efter sex timmar eller när sessionen i appen eller anslutningen avslutas. Dela bara med någon som du litar på. Lyssnare i appen kan fortsätta synkronisera ljudet med sina egna musikkällor.</string>
+    <string name="remote_jam_browser_closed">En gästs anslutning stängdes. Skapa en ny inbjudan för att ansluta igen.</string>
+    <string name="remote_jam_new_guest">Ny gästinbjudan</string>
+    <string name="remote_jam_end_all">Avsluta alla</string>
+    <string name="remote_jam_end_guest">Avsluta inbjudan</string>
+    <string name="remote_jam_share">Dela gästlänk</string>
+    <string name="remote_jam_connecting">Ansluter till gästreläet…</string>
+    <string name="remote_jam_guest_number">Gäst %1$d · Låtönskningar: %2$d</string>
 </resources>

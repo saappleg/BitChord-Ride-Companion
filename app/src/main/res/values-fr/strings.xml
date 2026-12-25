@@ -1784,4 +1784,14 @@
     <string name="connect_footer">Fonctionne sur le même réseau Wi-Fi ou Ethernet, sur le point d’accès de ce téléphone et en partage de connexion USB. Un PC associé se reconnecte tout seul, même après un redémarrage ou un changement d’adresse IP.</string>
     <string name="connect_download_pc">Télécharger BitChord pour PC</string>
     <string name="connect_download_pc_subtitle">L’app de bureau, gratuite sur GitHub</string>
+    <string name="remote_jam_browser_title">Remote Jam · Invités depuis le navigateur</string>
+    <string name="remote_jam_browser_intro">Invitez quelqu’un à demander des titres depuis son navigateur. Aucune installation de BitChord ni compte ne sont nécessaires. Les invités peuvent voir le titre en cours et rechercher des chansons, mais ne peuvent ni écouter la musique dans le navigateur ni contrôler la lecture.</string>
+    <string name="remote_jam_browser_footer">Chaque invitation est privée et réservée à une seule personne. Elle expire au bout de six heures ou lorsque la session dans l’application ou la connexion prend fin. Ne la partagez qu’avec une personne de confiance. Les auditeurs dans l’application peuvent continuer à synchroniser leur audio avec leurs propres sources.</string>
+    <string name="remote_jam_browser_closed">La connexion d’un invité a été fermée. Créez une nouvelle invitation pour qu’il puisse se reconnecter.</string>
+    <string name="remote_jam_new_guest">Nouvelle invitation</string>
+    <string name="remote_jam_end_all">Tout terminer</string>
+    <string name="remote_jam_end_guest">Terminer l’invitation</string>
+    <string name="remote_jam_share">Partager le lien d’invitation</string>
+    <string name="remote_jam_connecting">Connexion au relais des invités…</string>
+    <string name="remote_jam_guest_number">Invité %1$d · Demandes : %2$d</string>
 </resources>
