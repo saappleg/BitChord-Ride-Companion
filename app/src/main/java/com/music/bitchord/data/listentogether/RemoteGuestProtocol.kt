@@ -32,9 +32,9 @@ internal object RemoteGuestProtocol {
     }
 
     fun newToken() = encode(randomBytes(32))
-    fun guestLink(roomId: String, key: ByteArray): String {
+    fun guestLink(roomId: String, key: ByteArray, origin: String = RelayOrigin): String {
         require(decode(roomId).size == 32 && key.size == 32)
-        return "$RelayOrigin/r/$roomId?mode=jam#key=${encode(key)}"
+        return "$origin/r/$roomId?mode=jam#key=${encode(key)}"
     }
 
     fun encrypt(message: JsonObject, key: ByteArray): String {

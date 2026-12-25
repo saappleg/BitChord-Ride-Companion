@@ -11,6 +11,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
@@ -38,7 +39,16 @@ import java.util.concurrent.TimeUnit
  * All mutable invite state is serialized on Main; network callbacks post here.
  * Switching parties/hosts, a disconnect, expiry, or explicit stop revokes access.
  */
-internal object RemoteJamGuests {
+internal class RemoteJamGuestController(
+    private val scope: CoroutineScope,
+    private val nativeState: StateFlow<ListenTogether.State>,
+    private val nativeServer: () -> String?,
+    private val findSongs: suspend (String) -> List<PartyTrack>?,
+    private val appendToNativeQueue: (PartyTrack) -> Unit,
+    private val relayOrigin: String = RemoteGuestProtocol.RelayOrigin,
+    private val elapsedRealtime: () -> Long = android.os.SystemClock::elapsedRealtime,
+    private val confirmationTimeoutMs: Long = 7_000,
+) {
     enum class Status { CONNECTING, READY, CLOSED }
     data class Guest(val id: String, val status: Status, val invite: String? = null, val requests: Int = 0)
     private data class PartyIdentity(val code: String, val memberId: String, val server: String)
@@ -77,9 +87,12 @@ internal object RemoteJamGuests {
         .followRedirects(false)
         .followSslRedirects(false)
         .build()
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
     private val rooms = linkedMapOf<String, Room>()
     private val pendingTrackIds = mutableSetOf<String>()
+    // A missing echo is ambiguous, not proof of refusal. Never submit the same
+    // track a second time from another browser after an uncertain delivery.
+    private val uncertainTrackIds = mutableSetOf<String>()
+    private var uncertaintyIdentity: PartyIdentity? = null
     private val _guests = MutableStateFlow<List<Guest>>(emptyList())
     val guests = _guests.asStateFlow()
     private val _notice = MutableStateFlow(false)
@@ -87,26 +100,34 @@ internal object RemoteJamGuests {
 
     init {
         scope.launch {
-            ListenTogether.state.collect { state ->
+            nativeState.collect { state ->
                 val identity = nativeHost(state)
+                if (identity != null && uncertaintyIdentity != identity) {
+                    uncertainTrackIds.clear()
+                    uncertaintyIdentity = identity
+                }
                 rooms.values.toList().forEach { room ->
-                    if (identity != room.identity) close(room)
+                    if (identity != room.identity) { _notice.value = true; close(room) }
                     else if (room.status == Status.READY) publish(room, state)
                 }
             }
         }
     }
 
-    private fun nativeHost(state: ListenTogether.State = ListenTogether.state.value): PartyIdentity? {
+    private fun nativeHost(state: ListenTogether.State = nativeState.value): PartyIdentity? {
         if (!state.inParty || state.you?.isHost != true ||
             state.connection != ListenTogether.Connection.LIVE) return null
-        return PartyIdentity(state.code ?: return null, state.you?.memberId ?: return null,
-            ListenTogether.activePartyServerBase() ?: return null)
+        return PartyIdentity(state.code ?: return null, state.you.memberId,
+            nativeServer() ?: return null)
     }
 
     fun start() {
         scope.launch {
             val identity = nativeHost() ?: return@launch
+            if (uncertaintyIdentity != identity) {
+                uncertainTrackIds.clear()
+                uncertaintyIdentity = identity
+            }
             if (rooms.size >= RemoteGuestProtocol.MaxGuests) return@launch
             _notice.value = false
             val room = Room(
@@ -132,7 +153,7 @@ internal object RemoteJamGuests {
     private fun refresh() {
         _guests.value = rooms.values.map {
             Guest(it.id, it.status, if (it.status == Status.READY)
-                RemoteGuestProtocol.guestLink(it.id, it.key) else null, it.requests)
+                RemoteGuestProtocol.guestLink(it.id, it.key, relayOrigin) else null, it.requests)
         }
     }
 
@@ -140,7 +161,7 @@ internal object RemoteJamGuests {
         val request = Request.Builder()
             // Deliberately omit mode=jam here: the deployed legacy Worker
             // permits one rider per room, which is the isolation boundary.
-            .url("${RemoteGuestProtocol.RelayOrigin}/ws/${room.id}?role=tablet&exp=${room.expires}")
+            .url("$relayOrigin/ws/${room.id}?role=tablet&exp=${room.expires}")
             .header("Authorization", "Bearer ${room.owner}")
             .build()
         room.socket = http.newWebSocket(request, object : WebSocketListener() {
@@ -198,7 +219,7 @@ internal object RemoteJamGuests {
         refresh()
         // Closing the socket fails closed even when revocation HTTP is offline.
         val revoke = Request.Builder()
-            .url("${RemoteGuestProtocol.RelayOrigin}/revoke/${room.id}")
+            .url("$relayOrigin/revoke/${room.id}")
             .header("Authorization", "Bearer ${room.owner}")
             .delete().build()
         http.newCall(revoke).enqueue(object : Callback {
@@ -220,7 +241,7 @@ internal object RemoteJamGuests {
         send(room, result)
     }
 
-    private fun publish(room: Room, state: ListenTogether.State = ListenTogether.state.value, force: Boolean = false) {
+    private fun publish(room: Room, state: ListenTogether.State = nativeState.value, force: Boolean = false) {
         // Only party-shared metadata; never the driver's music library, account,
         // artwork URL, token, raw catalog response, or playback source.
         val payload = buildJsonObject {
@@ -301,7 +322,7 @@ internal object RemoteJamGuests {
     }
 
     private fun search(room: Room, command: RemoteGuestProtocol.Command) {
-        val now = android.os.SystemClock.elapsedRealtime()
+        val now = elapsedRealtime()
         if (command.query.isBlank()) {
             ack(room, command.id, false, "Enter a song or artist.")
             return
@@ -323,8 +344,7 @@ internal object RemoteJamGuests {
             // browse library, likes, downloads or recommendations.
             val result = try {
                 withTimeoutOrNull(12_000) {
-                    YtMusicRepository.searchPage(command.query, SearchFilter.SONGS, anonymous = true)
-                        .getOrNull()?.rows
+                    findSongs(command.query)
                 }
             } catch (e: CancellationException) {
                 throw e
@@ -332,15 +352,9 @@ internal object RemoteJamGuests {
                 null
             }
             if (!active(room)) return@launch
-            room.results = result.orEmpty().mapNotNull {
-                when (it) {
-                    is SearchResult.Track -> it.song
-                    is SearchResult.TopTrack -> it.song
-                    is SearchResult.Browse -> null
-                }
-            }.filter { RemoteGuestProtocol.publicTrackId(it.videoId) }
+            room.results = result.orEmpty().filter { RemoteGuestProtocol.publicTrackId(it.videoId) }
                 .take(24).map {
-                    it.toPartyTrack(0L).copy(title = it.title.take(180), artist = it.artist.take(180),
+                    it.copy(title = it.title.take(180), artist = it.artist.take(180),
                         thumbnailUrl = null, fromAutoplay = false)
                 }.associateBy { it.videoId }
             room.loading = false
@@ -355,7 +369,7 @@ internal object RemoteJamGuests {
 
     private fun queue(room: Room, command: RemoteGuestProtocol.Command) {
         val track = room.results[command.itemId]
-        val state = ListenTogether.state.value
+        val state = nativeState.value
         if (track == null || !RemoteGuestProtocol.publicTrackId(track.videoId)) {
             ack(room, command.id, false, "Choose a song from your current results.")
             return
@@ -364,18 +378,25 @@ internal object RemoteJamGuests {
             ack(room, command.id, false, "Request limit reached or another request is pending.")
             return
         }
+        if (track.videoId in uncertainTrackIds || uncertainTrackIds.size >= 100) {
+            ack(room, command.id, false, "A previous request was not confirmed. Ask the host before requesting it again.")
+            return
+        }
         if (upcoming(state).size >= 25 || upcoming(state).any { it.videoId == track.videoId } ||
             state.playback.track?.videoId == track.videoId || !pendingTrackIds.add(track.videoId)) {
             ack(room, command.id, false, "This song is already playing or queued, or the queue is full.")
             return
         }
         room.requestJob = scope.launch {
+            var submitted = false
+            var echoed = false
             try {
                 if (!active(room)) return@launch
-                val before = ListenTogether.state.value.queue.seq
-                ListenTogether.queueAdd(listOf(track), playNext = false)
-                val confirmed = withTimeoutOrNull(7_000) {
-                    ListenTogether.state.first { next ->
+                val before = nativeState.value.queue.seq
+                submitted = true
+                appendToNativeQueue(track)
+                val confirmed = withTimeoutOrNull(confirmationTimeoutMs) {
+                    nativeState.first { next ->
                         !active(room) || (next.queue.seq > before &&
                             (upcoming(next).any { it.videoId == track.videoId } ||
                                 next.playback.track?.videoId == track.videoId))
@@ -383,6 +404,7 @@ internal object RemoteJamGuests {
                 }
                 if (!active(room)) return@launch
                 if (confirmed != null) {
+                    echoed = true
                     room.requests++
                     room.confirmed += track
                     ack(room, command.id, true, "Added to the shared queue.")
@@ -391,9 +413,41 @@ internal object RemoteJamGuests {
                 } else {
                     ack(room, command.id, false, "No queue confirmation yet. Ask the host before retrying.")
                 }
+            } catch (e: CancellationException) {
+                throw e
+            } catch (_: Exception) {
+                if (active(room)) ack(room, command.id, false, "No queue confirmation yet. Ask the host before retrying.")
             } finally {
+                if (submitted && !echoed && uncertaintyIdentity == room.identity) {
+                    uncertainTrackIds.add(track.videoId)
+                }
                 pendingTrackIds.remove(track.videoId)
             }
         }
     }
+}
+
+/** App-facing singleton. No relay socket is opened until the host explicitly invites a guest. */
+internal object RemoteJamGuests {
+    private val controller = RemoteJamGuestController(
+        scope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+        nativeState = ListenTogether.state,
+        nativeServer = ListenTogether::activePartyServerBase,
+        findSongs = { query ->
+            YtMusicRepository.searchPage(query, SearchFilter.SONGS, anonymous = true)
+                .getOrNull()?.rows?.mapNotNull {
+                    when (it) {
+                        is SearchResult.Track -> it.song
+                        is SearchResult.TopTrack -> it.song
+                        is SearchResult.Browse -> null
+                    }
+                }?.map { it.toPartyTrack(0L) }
+        },
+        appendToNativeQueue = { track -> ListenTogether.queueAdd(listOf(track), playNext = false) },
+    )
+    val guests = controller.guests
+    val notice = controller.notice
+    fun start() = controller.start()
+    fun stop(id: String) = controller.stop(id)
+    fun stopAll() = controller.stopAll()
 }
