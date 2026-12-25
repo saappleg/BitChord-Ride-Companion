@@ -46,6 +46,9 @@ jobs:
             exit 1
           fi
 
+      - name: Test fork release configuration
+        run: PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s .github/scripts -p "test_*.py" -v
+
       - name: Build phone and Wear OS APKs without signing secrets
         run: ./gradlew :app:assembleProdRelease
 
@@ -119,6 +122,20 @@ jobs:
           tools="$ANDROID_HOME/build-tools/36.0.0"
           mkdir -p signed/phone signed/wear staging/phone
 
+          # Pin the public certificate from the previously published fork APK.
+          # A valid signature alone is not sufficient for install-over updates.
+          expected_signer="bfe405cb547a2f54dbe85a83e0685fcef160feb5e9abd080b3e3b2a6205dba2a"
+          verify_fork_signer() {
+            local report
+            report="$("$tools/apksigner" verify --verbose --print-certs "$1")"
+            printf '%s\n' "$report"
+            if ! grep -Fxq "Number of signers: 1" <<< "$report" ||
+               ! grep -Fxq "Signer #1 certificate SHA-256 digest: $expected_signer" <<< "$report"; then
+              echo "::error::APK signer does not match the existing Ride Companion release certificate."
+              return 1
+            fi
+          }
+
           watch_input="$(find signing-input/wear -maxdepth 1 -type f -name '*.apk' | sort | head -n 1)"
           if [ -z "$watch_input" ]; then
             echo "::error::The Wear OS APK was not produced."
@@ -132,7 +149,7 @@ jobs:
             --key-pass "file:$RELEASE_KEY_PASSWORD_FILE" \
             --out signed/wear/BitChordWear.apk \
             staging/wear-aligned.apk
-          "$tools/apksigner" verify --verbose --print-certs signed/wear/BitChordWear.apk
+          verify_fork_signer signed/wear/BitChordWear.apk
 
           python3 - <<'PY'
           from hashlib import sha256
@@ -199,7 +216,7 @@ jobs:
                 --key-pass "file:$RELEASE_KEY_PASSWORD_FILE" \
                 --out "$output" \
                 "$aligned"
-              "$tools/apksigner" verify --verbose --print-certs "$output"
+              verify_fork_signer "$output"
             done
           }
 

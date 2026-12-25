@@ -15,10 +15,13 @@ FORK_RELEASES_LATEST_URL = f"https://api.github.com/repos/{FORK_REPO}/releases/l
 FORK_APP_ID = "com.ridecompanion.bitchord"
 FORK_APP_APK_PREFIX = "Ride-Companion-BitChord-"
 TV_APK_PREFIX = "BitChordTV-"
+FORK_LISTEN_TOGETHER_SERVER = "https://api.bitchord.kushagrasingh.in"
+FORK_RELEASE_REQUEST = ".github/scripts/fork-release-request.txt"
 
 FORK_OWNED_SCRIPTS = {
     ".github/scripts/sync_upstream.py",
     ".github/scripts/test_sync_upstream.py",
+    FORK_RELEASE_REQUEST,
 }
 
 APPLY_DELTA_PATHS = {
@@ -620,6 +623,69 @@ def validate_fork_gradle_feeds(app_gradle: str, tv_gradle: str) -> None:
     if TV_APK_PREFIX not in tv_code:
         raise SyncError("tv/build.gradle.kts lost the BitChordTV- UPDATE_APK_PREFIX.")
 
+def validate_listen_together_defaults(app_gradle: str, tv_gradle: str) -> None:
+    """Fail closed if the fork's compiled party backend default/override changes."""
+    for path, source in (("app/build.gradle.kts", app_gradle), ("tv/build.gradle.kts", tv_gradle)):
+        match = re.search(r'val\s+listenTogetherServer\s*:\s*String\s*=\s*\(', source)
+        if not match:
+            raise SyncError(f"{path} lost Listen Together server configuration.")
+        opening = source.index("(", match.start())
+        closing = find_matching_delimiter(source, opening, "(", ")")
+        if closing == -1:
+            raise SyncError(f"{path} has an unrecognized Listen Together server expression.")
+        expression = strip_kotlin_comments(source[opening + 1:closing])
+        expected = (
+            'localProps.getProperty("LISTEN_TOGETHER_SERVER")?.trim()?.takeIf { it.isNotEmpty() }'
+            ' ?: System.getenv("LISTEN_TOGETHER_SERVER")?.trim()?.takeIf { it.isNotEmpty() }'
+            f' ?: "{FORK_LISTEN_TOGETHER_SERVER}"'
+        )
+        if re.sub(r"\s+", "", expression) != re.sub(r"\s+", "", expected):
+            raise SyncError(f"{path} no longer preserves the fork's Listen Together server default and overrides.")
+        if not re.search(r'buildConfigField\s*\(\s*"String"\s*,\s*"LISTEN_TOGETHER_SERVER"\s*,', source):
+            raise SyncError(f"{path} lost the compiled Listen Together server field.")
+
+
+def requested_fork_release(fork_parts: tuple[int, ...], existing_tags: set[str]) -> str | None:
+    """An explicit checked-in request may ship a fork-only patch once, even when upstream is unchanged."""
+    marker = Path(FORK_RELEASE_REQUEST)
+    if not marker.exists():
+        return None
+    name = marker.read_text(encoding="utf-8").strip()
+    if not re.fullmatch(r"[0-9]+(?:\.[0-9]+)+", name):
+        raise SyncError("Invalid explicit fork release version.")
+    parts = tuple(int(part) for part in name.split("."))
+    if not compare_versions(parts, fork_parts):
+        return None
+    if f"v{name}" in existing_tags:
+        raise SyncError(f"Requested fork release tag v{name} already exists.")
+    return name
+
+
+def prepare_fork_only_release(github_output_path: str | None) -> bool:
+    version_file = Path("build.gradle.kts")
+    base = version_file.read_text(encoding="utf-8")
+    code, parts = read_version(base)
+    requested = requested_fork_release(parts, set(git("tag", "-l").stdout.splitlines()))
+    if requested is None:
+        return False
+    validate_fork_gradle_feeds(
+        Path("app/build.gradle.kts").read_text(encoding="utf-8"),
+        Path("tv/build.gradle.kts").read_text(encoding="utf-8"),
+    )
+    validate_listen_together_defaults(
+        Path("app/build.gradle.kts").read_text(encoding="utf-8"),
+        Path("tv/build.gradle.kts").read_text(encoding="utf-8"),
+    )
+    validate_update_checker(Path(UPDATE_CHECKER_PATH).read_text(encoding="utf-8"))
+    version_file.write_text(update_build_gradle_versions(base, code + 1, requested), encoding="utf-8")
+    git("add", "--", "build.gradle.kts")
+    git("commit", "-m", f"Prepare explicit fork release {requested}")
+    if github_output_path:
+        with open(github_output_path, "a", encoding="utf-8") as output:
+            output.write(f"sync_needed=true\nversion={requested}\ntag=v{requested}\n")
+    print(f"Prepared explicit fork release {requested} (version code {code + 1}).")
+    return True
+
 
 # ---------------------------------------------------------------------------
 # Translation XML conflict resolution
@@ -886,6 +952,8 @@ def run_sync(github_output_path: str | None = None) -> int:
     merge_base = git("merge-base", fork_base, "upstream/main").stdout.strip()
 
     if git("merge-base", "--is-ancestor", "upstream/main", "HEAD", check=False).returncode == 0:
+        if prepare_fork_only_release(github_output_path):
+            return 0
         if github_output_path:
             with open(github_output_path, "a", encoding="utf-8") as output:
                 output.write("sync_needed=false\n")

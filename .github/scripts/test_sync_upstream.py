@@ -354,6 +354,36 @@ class SyncUpstreamTest(unittest.TestCase):
         with self.assertRaises(sync_upstream.SyncError):
             sync_upstream.validate_update_checker(checker)
 
+    def test_listen_together_default_and_blank_override_guard(self) -> None:
+        root = Path(__file__).resolve().parents[2]
+        app = (root / "app/build.gradle.kts").read_text()
+        tv = (root / "tv/build.gradle.kts").read_text()
+        sync_upstream.validate_listen_together_defaults(app, tv)
+        for broken in (
+            app.replace(sync_upstream.FORK_LISTEN_TOGETHER_SERVER, "https://wrong.example"),
+            app.replace("?.trim()?.takeIf { it.isNotEmpty() }", "", 1),
+            app.replace('"LISTEN_TOGETHER_SERVER",', '"NOT_THE_SERVER",', 1),
+        ):
+            with self.assertRaises(sync_upstream.SyncError):
+                sync_upstream.validate_listen_together_defaults(broken, tv)
+        with self.assertRaises(sync_upstream.SyncError):
+            sync_upstream.validate_listen_together_defaults(app, tv.replace(sync_upstream.FORK_LISTEN_TOGETHER_SERVER, "https://wrong.example"))
+
+    def test_explicit_fork_release_request_is_one_shot_and_does_not_replace_tags(self) -> None:
+        with tempfile.TemporaryDirectory() as temp:
+            marker = Path(temp) / "release-request.txt"
+            with patch.object(sync_upstream, "FORK_RELEASE_REQUEST", str(marker)):
+                self.assertIsNone(sync_upstream.requested_fork_release((1, 12), set()))
+                marker.write_text("1.12.1\n")
+                self.assertEqual("1.12.1", sync_upstream.requested_fork_release((1, 12), set()))
+                self.assertIsNone(sync_upstream.requested_fork_release((1, 12, 1), {"v1.12.1"}))
+                self.assertIsNone(sync_upstream.requested_fork_release((1, 13), {"v1.12.1"}))
+                with self.assertRaises(sync_upstream.SyncError):
+                    sync_upstream.requested_fork_release((1, 12), {"v1.12.1"})
+                marker.write_text("invalid")
+                with self.assertRaises(sync_upstream.SyncError):
+                    sync_upstream.requested_fork_release((1, 12), set())
+
     def test_current_repo_update_checker_and_gradle_feeds_pass_validation(self) -> None:
         repo_root = Path(__file__).resolve().parents[2]
         checker = (repo_root / sync_upstream.UPDATE_CHECKER_PATH).read_text(encoding="utf-8")
