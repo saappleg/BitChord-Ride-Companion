@@ -1720,4 +1720,14 @@
     <string name="ride_companion_search_subtitle">使用 Ride Companion 尋找並選擇音樂</string>
 
 
+    <string name="remote_jam_browser_title">Remote Jam · 瀏覽器訪客</string>
+    <string name="remote_jam_browser_intro">邀請他人直接透過瀏覽器點歌。不需安裝 BitChord 或註冊帳號。訪客可以查看派對目前播放的歌曲並搜尋歌曲，但無法在瀏覽器中聽歌或控制播放。</string>
+    <string name="remote_jam_browser_footer">每個邀請都是一位訪客專用的私人連結，六小時後失效，應用程式內的派對或連線結束時也會失效。請僅與信任的人分享連結。應用程式內的聽眾可以繼續透過各自的音源同步音訊。</string>
+    <string name="remote_jam_browser_closed">一位訪客的連線已關閉。請建立新邀請以便重新連線。</string>
+    <string name="remote_jam_new_guest">新增訪客邀請</string>
+    <string name="remote_jam_end_all">結束所有邀請</string>
+    <string name="remote_jam_end_guest">結束邀請</string>
+    <string name="remote_jam_share">分享訪客連結</string>
+    <string name="remote_jam_connecting">正在連線到訪客中繼服務…</string>
+    <string name="remote_jam_guest_number">訪客 %1$d · 點歌 %2$d 首</string>
 </resources>

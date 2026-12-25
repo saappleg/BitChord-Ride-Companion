@@ -1753,4 +1753,14 @@
     <string name="connect_download_pc_subtitle">แอปเดสก์ท็อป ฟรีบน GitHub</string>
     <string name="ride_companion_search_title">ค้นหาเพลงบนแท็บเล็ต</string>
     <string name="ride_companion_search_subtitle">ใช้ Ride Companion เพื่อค้นหาและเลือกเพลง</string>
+    <string name="remote_jam_browser_title">Remote Jam · ผู้ร่วมผ่านเบราว์เซอร์</string>
+    <string name="remote_jam_browser_intro">ชวนให้ผู้อื่นขอเพลงผ่านเบราว์เซอร์ได้โดยไม่ต้องติดตั้ง BitChord หรือสร้างบัญชี ผู้ร่วมสามารถดูเพลงที่กำลังเล่นในปาร์ตี้และค้นหาเพลงได้ แต่ไม่สามารถฟังเพลงผ่านเบราว์เซอร์หรือควบคุมการเล่นได้</string>
+    <string name="remote_jam_browser_footer">คำเชิญแต่ละลิงก์เป็นส่วนตัวสำหรับผู้ร่วมหนึ่งคนเท่านั้น มีอายุหกชั่วโมง และจะสิ้นสุดเมื่อปาร์ตี้ในแอปหรือการเชื่อมต่อสิ้นสุดลง แชร์เฉพาะกับคนที่คุณไว้ใจ ผู้ฟังในแอปยังคงซิงค์เสียงโดยใช้แหล่งเพลงของตนเองได้</string>
+    <string name="remote_jam_browser_closed">การเชื่อมต่อของผู้ร่วมสิ้นสุดลงแล้ว สร้างคำเชิญใหม่เพื่อเชื่อมต่ออีกครั้ง</string>
+    <string name="remote_jam_new_guest">คำเชิญใหม่</string>
+    <string name="remote_jam_end_all">สิ้นสุดทั้งหมด</string>
+    <string name="remote_jam_end_guest">สิ้นสุดคำเชิญ</string>
+    <string name="remote_jam_share">แชร์ลิงก์คำเชิญ</string>
+    <string name="remote_jam_connecting">กำลังเชื่อมต่อเซิร์ฟเวอร์สำหรับผู้ร่วม…</string>
+    <string name="remote_jam_guest_number">ผู้ร่วม %1$d · คำขอเพลง %2$d รายการ</string>
 </resources>

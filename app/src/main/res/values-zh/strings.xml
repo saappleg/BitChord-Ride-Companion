@@ -1747,4 +1747,14 @@
     <string name="connect_download_pc_subtitle">桌面应用，在 GitHub 上免费获取</string>
     <string name="ride_companion_search_title">在平板电脑上搜索音乐</string>
     <string name="ride_companion_search_subtitle">使用 Ride Companion 查找并选择音乐</string>
+    <string name="remote_jam_browser_title">Remote Jam · 浏览器访客</string>
+    <string name="remote_jam_browser_intro">邀请他人直接通过浏览器点歌。无需安装 BitChord 或注册账号。访客可以查看派对当前播放的歌曲并搜索歌曲，但无法在浏览器中听歌或控制播放。</string>
+    <string name="remote_jam_browser_footer">每个邀请都是一位访客专用的私密链接，六小时后失效，应用内的派对或连接结束时也会失效。请仅与信任的人分享链接。应用内的听众可以继续使用各自的音源同步音频。</string>
+    <string name="remote_jam_browser_closed">一位访客的连接已关闭。请创建新邀请以便重新连接。</string>
+    <string name="remote_jam_new_guest">新建访客邀请</string>
+    <string name="remote_jam_end_all">结束所有邀请</string>
+    <string name="remote_jam_end_guest">结束邀请</string>
+    <string name="remote_jam_share">分享访客链接</string>
+    <string name="remote_jam_connecting">正在连接访客中继服务…</string>
+    <string name="remote_jam_guest_number">访客 %1$d · 点歌 %2$d 首</string>
 </resources>

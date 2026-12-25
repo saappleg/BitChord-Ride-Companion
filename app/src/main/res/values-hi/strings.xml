@@ -1776,4 +1776,14 @@
     <string name="connect_download_pc_subtitle">डेस्कटॉप ऐप, GitHub पर मुफ़्त</string>
     <string name="ride_companion_search_title">टैबलेट पर संगीत खोजें</string>
     <string name="ride_companion_search_subtitle">संगीत खोजने और चुनने के लिए Ride Companion का इस्तेमाल करें</string>
+    <string name="remote_jam_browser_title">Remote Jam · ब्राउज़र से जुड़े मेहमान</string>
+    <string name="remote_jam_browser_intro">किसी को उनके ब्राउज़र से गाने का अनुरोध करने के लिए बुलाएँ। BitChord इंस्टॉल करने या अकाउंट बनाने की ज़रूरत नहीं है। मेहमान पार्टी में बज रहा गाना देख और गाने खोज सकते हैं, लेकिन ब्राउज़र में संगीत नहीं सुन सकते और न ही प्लेबैक कंट्रोल कर सकते हैं।</string>
+    <string name="remote_jam_browser_footer">हर निमंत्रण निजी है और सिर्फ़ एक मेहमान के लिए है। यह छह घंटे में समाप्त हो जाता है या ऐप की पार्टी अथवा कनेक्शन बंद होने पर खत्म हो जाता है। इसे केवल भरोसेमंद व्यक्ति से शेयर करें। ऐप में सुनने वाले अपने संगीत स्रोतों से ऑडियो सिंक करना जारी रख सकते हैं।</string>
+    <string name="remote_jam_browser_closed">एक मेहमान का कनेक्शन बंद हो गया है। दोबारा कनेक्ट करने के लिए नया निमंत्रण बनाएँ।</string>
+    <string name="remote_jam_new_guest">नया मेहमान निमंत्रण</string>
+    <string name="remote_jam_end_all">सभी समाप्त करें</string>
+    <string name="remote_jam_end_guest">निमंत्रण समाप्त करें</string>
+    <string name="remote_jam_share">मेहमान का लिंक शेयर करें</string>
+    <string name="remote_jam_connecting">मेहमान रिले से कनेक्ट हो रहा है…</string>
+    <string name="remote_jam_guest_number">मेहमान %1$d · अनुरोध: %2$d</string>
 </resources>

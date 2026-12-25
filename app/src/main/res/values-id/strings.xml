@@ -1747,4 +1747,14 @@
     <string name="connect_download_pc_subtitle">Aplikasi desktop, gratis di GitHub</string>
     <string name="ride_companion_search_title">Cari musik di tablet</string>
     <string name="ride_companion_search_subtitle">Gunakan Ride Companion untuk menemukan dan memilih musik</string>
+    <string name="remote_jam_browser_title">Remote Jam · Tamu lewat browser</string>
+    <string name="remote_jam_browser_intro">Ajak seseorang untuk meminta lagu lewat browser. Tidak perlu memasang BitChord atau membuat akun. Tamu bisa melihat lagu yang sedang diputar dalam sesi dan mencari lagu, tetapi tidak bisa mendengarkan musik di browser atau mengendalikan pemutaran.</string>
+    <string name="remote_jam_browser_footer">Setiap undangan bersifat pribadi untuk satu tamu, kedaluwarsa setelah enam jam, dan berakhir saat sesi di aplikasi atau koneksi berakhir. Bagikan hanya kepada orang yang kamu percaya. Pendengar di aplikasi tetap bisa menyinkronkan audio dengan sumber musik masing-masing.</string>
+    <string name="remote_jam_browser_closed">Koneksi tamu terputus. Buat undangan baru agar tamu dapat terhubung kembali.</string>
+    <string name="remote_jam_new_guest">Undangan tamu baru</string>
+    <string name="remote_jam_end_all">Akhiri semua</string>
+    <string name="remote_jam_end_guest">Akhiri undangan</string>
+    <string name="remote_jam_share">Bagikan tautan tamu</string>
+    <string name="remote_jam_connecting">Menghubungkan ke relai tamu…</string>
+    <string name="remote_jam_guest_number">Tamu %1$d · Permintaan: %2$d</string>
 </resources>

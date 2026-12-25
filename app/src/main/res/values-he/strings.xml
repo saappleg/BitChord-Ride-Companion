@@ -1786,4 +1786,14 @@
     <string name="connect_download_pc_subtitle">אפליקציית המחשב, בחינם ב-GitHub</string>
     <string name="ride_companion_search_title">חיפוש מוזיקה בטאבלט</string>
     <string name="ride_companion_search_subtitle">השתמשו ב-Ride Companion כדי למצוא מוזיקה ולבחור אותה</string>
+    <string name="remote_jam_browser_title">Remote Jam · אורחים דרך הדפדפן</string>
+    <string name="remote_jam_browser_intro">הזמינו אנשים לבקש שירים דרך הדפדפן. אין צורך להתקין את BitChord או לפתוח חשבון. האורחים יכולים לראות את השיר שמתנגן במסיבה ולחפש שירים, אבל לא להאזין למוזיקה בדפדפן או לשלוט בהפעלה.</string>
+    <string name="remote_jam_browser_footer">כל הזמנה פרטית ומיועדת לאורח אחד בלבד. תוקפה פג לאחר שש שעות או כשהמסיבה באפליקציה או החיבור מסתיימים. שתפו אותה רק עם אנשים שאתם סומכים עליהם. מי שמאזינים דרך האפליקציה יכולים להמשיך לסנכרן את השמע באמצעות מקורות המוזיקה שלהם.</string>
+    <string name="remote_jam_browser_closed">החיבור של אחד האורחים נסגר. צרו הזמנה חדשה כדי לאפשר חיבור מחדש.</string>
+    <string name="remote_jam_new_guest">הזמנה חדשה לאורח</string>
+    <string name="remote_jam_end_all">סיום כל ההזמנות</string>
+    <string name="remote_jam_end_guest">סיום ההזמנה</string>
+    <string name="remote_jam_share">שיתוף קישור לאורח</string>
+    <string name="remote_jam_connecting">מתחבר לשרת התיווך לאורחים…</string>
+    <string name="remote_jam_guest_number">אורח %1$d · בקשות: %2$d</string>
 </resources>

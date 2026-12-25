@@ -1720,4 +1720,14 @@
     <string name="connect_download_pc_subtitle">L’app desktop, gratis su GitHub</string>
     <string name="ride_companion_search_title">Cerca musica sul tablet</string>
     <string name="ride_companion_search_subtitle">Usa Ride Companion per trovare e scegliere la musica</string>
+    <string name="remote_jam_browser_title">Remote Jam · Ospiti dal browser</string>
+    <string name="remote_jam_browser_intro">Invita qualcuno a richiedere brani dal proprio browser. Non occorre installare BitChord né creare un account. Gli ospiti possono vedere il brano attuale del party e cercare canzoni, ma non possono ascoltare la musica nel browser né controllare la riproduzione.</string>
+    <string name="remote_jam_browser_footer">Ogni invito è privato, riservato a un solo ospite e scade dopo sei ore oppure alla chiusura del party nell’app o della connessione. Condividilo solo con una persona di cui ti fidi. Chi ascolta nell’app può continuare a sincronizzare l’audio con le proprie fonti.</string>
+    <string name="remote_jam_browser_closed">La connessione di un ospite si è chiusa. Crea un nuovo invito per consentirgli di riconnettersi.</string>
+    <string name="remote_jam_new_guest">Nuovo invito</string>
+    <string name="remote_jam_end_all">Termina tutti</string>
+    <string name="remote_jam_end_guest">Termina invito</string>
+    <string name="remote_jam_share">Condividi link per ospiti</string>
+    <string name="remote_jam_connecting">Connessione al relay per ospiti…</string>
+    <string name="remote_jam_guest_number">Ospite %1$d · Richieste: %2$d</string>
 </resources>

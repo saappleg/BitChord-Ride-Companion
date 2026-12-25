@@ -1828,4 +1828,14 @@
     <string name="connect_download_pc_subtitle">Aplikacja na komputer, za darmo na GitHubie</string>
     <string name="ride_companion_search_title">Szukaj muzyki na tablecie</string>
     <string name="ride_companion_search_subtitle">Użyj Ride Companion, aby znaleźć i wybrać muzykę</string>
+    <string name="remote_jam_browser_title">Remote Jam · Goście w przeglądarce</string>
+    <string name="remote_jam_browser_intro">Zaproś kogoś do zgłaszania utworów przez przeglądarkę. Nie trzeba instalować BitChord ani zakładać konta. Goście mogą zobaczyć aktualnie odtwarzany utwór podczas imprezy i wyszukiwać muzykę, ale nie mogą słuchać jej w przeglądarce ani sterować odtwarzaniem.</string>
+    <string name="remote_jam_browser_footer">Każde zaproszenie jest prywatne, przeznaczone dla jednego gościa i wygasa po sześciu godzinach lub po zakończeniu imprezy w aplikacji albo połączenia. Udostępniaj je tylko osobie, której ufasz. Słuchacze w aplikacji mogą nadal synchronizować dźwięk z własnych źródeł.</string>
+    <string name="remote_jam_browser_closed">Połączenie gościa zostało zamknięte. Utwórz nowe zaproszenie, aby umożliwić ponowne połączenie.</string>
+    <string name="remote_jam_new_guest">Nowe zaproszenie</string>
+    <string name="remote_jam_end_all">Zakończ wszystkie</string>
+    <string name="remote_jam_end_guest">Zakończ zaproszenie</string>
+    <string name="remote_jam_share">Udostępnij link dla gościa</string>
+    <string name="remote_jam_connecting">Łączenie z przekaźnikiem dla gości…</string>
+    <string name="remote_jam_guest_number">Gość %1$d · Zgłoszenia: %2$d</string>
 </resources>

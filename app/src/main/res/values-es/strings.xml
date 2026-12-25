@@ -1753,4 +1753,14 @@
     <string name="connect_download_pc_subtitle">La app de escritorio, gratis en GitHub</string>
     <string name="ride_companion_search_title">Busca música en la tableta</string>
     <string name="ride_companion_search_subtitle">Usa Ride Companion para encontrar y elegir música</string>
+    <string name="remote_jam_browser_title">Remote Jam · Invitados desde el navegador</string>
+    <string name="remote_jam_browser_intro">Invita a alguien a pedir canciones desde su navegador. No necesita instalar BitChord ni crear una cuenta. Puede ver la canción que suena en la sesión y buscar canciones, pero no puede escuchar música en el navegador ni controlar la reproducción.</string>
+    <string name="remote_jam_browser_footer">Cada invitación es privada para un solo invitado, caduca a las seis horas y termina cuando se cierra la sesión de la app o se pierde la conexión. Compártela solo con alguien de confianza. Quienes escuchen desde la app pueden seguir sincronizando el audio con sus propias fuentes.</string>
+    <string name="remote_jam_browser_closed">Se cerró la conexión de un invitado. Crea una nueva invitación para que vuelva a conectarse.</string>
+    <string name="remote_jam_new_guest">Nueva invitación de invitado</string>
+    <string name="remote_jam_end_all">Finalizar todas</string>
+    <string name="remote_jam_end_guest">Finalizar invitación</string>
+    <string name="remote_jam_share">Compartir enlace de invitación</string>
+    <string name="remote_jam_connecting">Conectando al servidor de invitados…</string>
+    <string name="remote_jam_guest_number">Invitado %1$d · Solicitudes: %2$d</string>
 </resources>

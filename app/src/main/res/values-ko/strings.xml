@@ -1623,4 +1623,14 @@
     <string name="connect_download_pc_subtitle">데스크톱 앱, GitHub에서 무료</string>
     <string name="ride_companion_search_title">태블릿에서 음악 검색</string>
     <string name="ride_companion_search_subtitle">Ride Companion에서 음악을 찾아 선택하세요</string>
+    <string name="remote_jam_browser_title">Remote Jam · 브라우저 게스트</string>
+    <string name="remote_jam_browser_intro">브라우저에서 곡을 신청할 수 있도록 다른 사람을 초대하세요. BitChord를 설치하거나 계정을 만들 필요가 없습니다. 게스트는 파티에서 재생 중인 곡을 보고 노래를 검색할 수 있지만 브라우저에서 음악을 듣거나 재생을 제어할 수는 없습니다.</string>
+    <string name="remote_jam_browser_footer">각 초대는 한 명의 게스트만 사용할 수 있는 비공개 링크입니다. 6시간 후 또는 앱의 파티나 연결이 종료되면 만료됩니다. 신뢰하는 사람에게만 공유하세요. 앱에서 듣는 참가자는 각자의 음원으로 계속 오디오를 동기화할 수 있습니다.</string>
+    <string name="remote_jam_browser_closed">게스트 연결이 종료되었습니다. 다시 연결하려면 새 초대를 만드세요.</string>
+    <string name="remote_jam_new_guest">새 게스트 초대</string>
+    <string name="remote_jam_end_all">모두 종료</string>
+    <string name="remote_jam_end_guest">초대 종료</string>
+    <string name="remote_jam_share">게스트 링크 공유</string>
+    <string name="remote_jam_connecting">게스트 중계 서버에 연결 중…</string>
+    <string name="remote_jam_guest_number">게스트 %1$d · 신청곡 %2$d개</string>
 </resources>
