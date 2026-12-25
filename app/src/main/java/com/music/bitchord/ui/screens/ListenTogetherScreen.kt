@@ -510,6 +510,7 @@ fun ListenTogetherScreen(
             // a thing to look back over while a party is running; on the page
             // that offers to start one it is a list of somebody else's evening,
             // under a button that has not been pressed yet.
+            RemoteJamGuestPanel(state)
             PartyActivityList(activity)
         }
 
