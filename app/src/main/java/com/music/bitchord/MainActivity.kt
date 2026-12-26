@@ -915,7 +915,10 @@ private fun BitChordApp(
         dark = !darkTheme && !showNowPlaying && route != AppRoute.Replay && replayStory == null && !onboardingVisible,
     )
 
-    val personalHome = rememberPersonalHome()
+    val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
+    val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
+    val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
+    val personalHome = rememberPersonalHome(activeAccountId, activeProfileId, signedIn)
     val homeState by viewModel.home.collectAsStateWithLifecycle()
     val hideRecents by AppSettings.hideRecents.collectAsStateWithLifecycle()
     val hideHomeVideos by AppSettings.hideHomeVideos.collectAsStateWithLifecycle()
@@ -989,7 +992,6 @@ private fun BitChordApp(
     val libraryResults by viewModel.libraryResults.collectAsStateWithLifecycle()
     val addonResults by viewModel.addonResults.collectAsStateWithLifecycle()
     val addonCeiling = collectAddonCeiling()
-    val signedIn by viewModel.signedIn.collectAsStateWithLifecycle()
     val incomingJamInvite by JamInviteLink.pending.collectAsStateWithLifecycle()
     var activeJamInviteCode by rememberSaveable { mutableStateOf<String?>(null) }
     var activeJamInviteServer by rememberSaveable { mutableStateOf<String?>(null) }
@@ -1016,8 +1018,6 @@ private fun BitChordApp(
     val account by viewModel.account.collectAsStateWithLifecycle()
     val selectedChannelName by viewModel.selectedChannelName.collectAsStateWithLifecycle()
     val googleAccounts by viewModel.googleAccounts.collectAsStateWithLifecycle()
-    val activeAccountId by viewModel.activeAccountId.collectAsStateWithLifecycle()
-    val activeProfileId by viewModel.activeProfileId.collectAsStateWithLifecycle()
     val historyState by viewModel.history.collectAsStateWithLifecycle()
     val lyrics by viewModel.lyrics.collectAsStateWithLifecycle()
     val lyricsSource by viewModel.lyricsSource.collectAsStateWithLifecycle()
@@ -1872,7 +1872,23 @@ private fun BitChordApp(
         } else if (controller != null && !refusedByHost()) {
             val request = ++playRequestGeneration
             scope.launch {
-                val songs = TopPicks.queue(pick).getOrNull().orEmpty()
+                val personalStation = pick.kind == TopPickKind.PERSONAL_STATION ||
+                    pick.kind == TopPickKind.DISCOVERY_STATION
+                val taste = if (personalStation) try {
+                    com.music.bitchord.data.stats.ListeningStats.summary(com.music.bitchord.data.stats.ReplayPeriod.ALL_TIME)
+                        .songs.take(350).map { row ->
+                            com.music.bitchord.playback.TasteRanking.Signal(row.song,
+                                kotlin.math.ln(1.0 + row.plays) + kotlin.math.ln(1.0 + row.ms / 120000.0))
+                        }
+                } catch (cancel: kotlinx.coroutines.CancellationException) {
+                    throw cancel
+                } catch (_: Exception) { emptyList() } else emptyList()
+                val liked = if (personalStation) (libraryState as? UiState.Success)?.data?.likedSongs.orEmpty()
+                    .take(150).map { com.music.bitchord.playback.TasteRanking.Signal(it, 5.0) }
+                else emptyList()
+                val songs = TopPicks.queue(pick, taste + liked,
+                    com.music.bitchord.playback.PersonalMix.blocked(context),
+                    com.music.bitchord.data.stats.ArtistFacts::genresFor).getOrNull().orEmpty()
                 if (request != playRequestGeneration) return@launch
                 val activeController = controller ?: return@launch
                 if (songs.isEmpty()) {

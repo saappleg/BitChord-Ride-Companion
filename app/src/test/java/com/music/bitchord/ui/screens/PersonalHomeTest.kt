@@ -35,6 +35,28 @@ class PersonalHomeTest {
         assertTrue(buildMixFeed(songs, emptyList(), emptyList(), 1, 1) { emptyList() }.rows.isEmpty())
     }
 
+    @Test fun weeklyDiscoveryAndArtistMixesRejectKnownAliasesAndPodcasts() {
+        val seed = Song("seed", "Favorite", "Anchor", null)
+        val alternate = seed.copy(videoId = "alternate", title = "Favorite (Official Audio)")
+        val related = Song("new", "New", "Related", null)
+        val unrelated = Song("off", "Off", "Novelty", null)
+        val podcast = related.copy(videoId = "episode", isPodcast = true)
+        val feed = buildMixFeed(listOf(seed), emptyList(),
+            listOf(seed to listOf(alternate, podcast, unrelated, related)), 9, 7) {
+            if (it == "Novelty") listOf("novelty") else listOf("rock")
+        }
+        val discovery = feed.groups.first { it.browseId == MIX_PREFIX + "discover" }
+        assertEquals(listOf(related.videoId), discovery.songs.map { it.videoId })
+        assertTrue(feed.groups.flatMap { it.songs }.none { it.videoId in setOf("alternate", "episode", "off") })
+    }
+
+    @Test fun favoritesCanSeedColdStartWithoutPretendingTheyWerePlayed() {
+        val seeds = listOf(track(1), track(2))
+        val feed = buildMixFeed(emptyList(), emptyList(), emptyList(), 9, 7, favorites = seeds) { emptyList() }
+        assertEquals(seeds.map { it.videoId }.toSet(), feed.groups.first().songs.map { it.videoId }.toSet())
+        assertFalse(feed.groups.any { it.title == "On Repeat" || it.title == "Rewind" })
+    }
+
     @Test fun blendedPreservesBothFeeds() {
         val personal = feed(9).rows
         val yt = HomeShelf("YouTube picks", emptyList())

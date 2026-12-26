@@ -4012,7 +4012,9 @@ class PlaybackService : MediaLibraryService() {
             val played = (active.currentMediaItemIndex downTo 0)
                 .take(16).map { active.getMediaItemAt(it).toSong() }.filterNot { it.excludedFromTaste() }
             val candidates = try {
-                PersonalMix.ranked(this@PlaybackService, played, previousPicks.toList())
+                PersonalMix.ranked(this@PlaybackService, played, previousPicks.toList(),
+                    (active.currentMediaItemIndex + 1 until active.mediaItemCount).take(80)
+                        .map { active.getMediaItemAt(it).toSong() })
             } catch (e: CancellationException) {
                 throw e
             } catch (_: Exception) {
@@ -4028,9 +4030,10 @@ class PlaybackService : MediaLibraryService() {
             val queued = (0 until active.mediaItemCount).map { active.getMediaItemAt(it).toSong() }
             val catalog = boundedContextRegistry.snapshot()?.takeIf { it.contextToken == token }?.songs.orEmpty()
             if (terms != AppSettings.smartExclusions.value) return@launch
+            val blocked = PersonalMix.blocked(this@PlaybackService)
             val pick = candidates.firstOrNull { song ->
-                !filter.blocks(song) && queued.none { QueueBuilder.isSameRecording(it, song) } &&
-                    catalog.none { it.videoId == song.videoId }
+                !blocked(song) && queued.none { QueueBuilder.isSameRecording(it, song) } &&
+                    catalog.none { QueueBuilder.isSameRecording(it, song) }
             } ?: return@launch
             val suggestion = pick.copy(queueTier = QueueTier.AUTOPLAY, queueEntryId = "smart:" + UUID.randomUUID(), radioName = null)
             active.addMediaItem(index, suggestion.toMediaItem())

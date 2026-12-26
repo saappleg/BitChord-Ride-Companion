@@ -9,10 +9,13 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.music.bitchord.data.YtMusicRepository
+import com.music.bitchord.data.LikeState
+import com.music.bitchord.playback.PersonalMix
+import com.music.bitchord.playback.TasteRanking
+import kotlin.math.ln
 import com.music.bitchord.data.model.*
 import com.music.bitchord.data.settings.AppSettings
 import com.music.bitchord.data.stats.*
-import com.music.bitchord.playback.SmartExclusions
 import com.music.bitchord.playback.loadAutoplayTracks
 import kotlinx.coroutines.*
 import java.time.LocalDate
@@ -46,11 +49,12 @@ internal class PersonalHome(val source: HomeSource) {
 }
 
 @Composable
-internal fun rememberPersonalHome(): PersonalHome {
+internal fun rememberPersonalHome(accountId: String?, profileId: String?, signedIn: Boolean): PersonalHome {
+    val context = androidx.compose.ui.platform.LocalContext.current
     val source by AppSettings.homeSource.collectAsStateWithLifecycle()
     val exclusions by AppSettings.smartExclusions.collectAsStateWithLifecycle()
     val genreTags by AppSettings.replayGenres.collectAsStateWithLifecycle()
-    val state = remember(source, exclusions, genreTags) {
+    val state = remember(source, exclusions, genreTags, accountId, profileId, signedIn) {
         PersonalHome(HomeSource.entries.firstOrNull { it.name == source } ?: HomeSource.YouTube)
     }
     var today by remember { mutableStateOf(LocalDate.now()) }
@@ -65,23 +69,47 @@ internal fun rememberPersonalHome(): PersonalHome {
         state.refreshing = true
         try {
             val day = today.toEpochDay().toInt()
-            val week = day - today.dayOfWeek.value
-            val filter = SmartExclusions(exclusions, ArtistFacts::genresFor)
-            fun eligible(song: Song) = !song.isPodcast && !song.isVideo && song.videoId.isNotBlank() && !filter.blocks(song)
+            val week = day - today.dayOfWeek.value + 1
+            val blocked = PersonalMix.blocked(context)
+            fun eligible(song: Song) = !blocked(song)
             suspend fun tracks(period: ReplayPeriod) = withContext(Dispatchers.IO) {
-                ListeningStats.summary(period).songs.asSequence().map { it.song }.filter(::eligible).take(180).toList()
+                ListeningStats.summary(period).songs.filter { eligible(it.song) }.take(180)
             }
-            val recent = (tracks(ReplayPeriod.THIS_WEEK) + tracks(ReplayPeriod.THIS_MONTH)).distinctBy { it.videoId }
-            val archive = tracks(ReplayPeriod.ALL_TIME)
+            val favoritesJob = async(Dispatchers.IO) {
+                if (!signedIn) emptyList()
+                else try {
+                    withTimeoutOrNull(5000L) {
+                        YtMusicRepository.browseSongs(YtMusicRepository.LIKED_MUSIC).getOrNull()?.songs
+                    }.orEmpty().filter(::eligible).take(150)
+                } catch (cancel: CancellationException) { throw cancel }
+                catch (_: Exception) { emptyList() }
+            }
+            val weekly = tracks(ReplayPeriod.THIS_WEEK)
+            val monthly = tracks(ReplayPeriod.THIS_MONTH)
+            val archive = tracks(ReplayPeriod.ALL_TIME).map { it.song }
+            val recent = (weekly + monthly).map { it.song }.distinctBy { it.videoId }
             val history = if (recent.isEmpty() && archive.isEmpty()) withTimeoutOrNull(5000) {
                 YtMusicRepository.recentHistory().getOrNull()?.filter(::eligible)
             }.orEmpty() else emptyList()
+            val favorites = favoritesJob.await()
             val rotation = recent + history
-            val known = (rotation + archive).distinctBy { it.videoId }
-            val seeds = known.distinctBy { mixArtist(it).lowercase() }.take(4)
+            val library = TasteRanking.distinct(archive + favorites)
+            val known = TasteRanking.distinct(rotation + library)
+            val ratings = LikeState.overrides.value
+            val taste = buildList {
+                for ((rows, bias) in listOf(monthly to 0.5, weekly to 1.5)) {
+                    for (row in rows) add(TasteRanking.Signal(row.song,
+                        bias * (ln(1.0 + row.plays) + ln(1.0 + row.ms / 120000.0))))
+                }
+                history.forEachIndexed { index, song -> add(TasteRanking.Signal(song, 1.0 / (1 + index / 8.0))) }
+                archive.forEach { add(TasteRanking.Signal(it, 0.15)) }
+                favorites.forEach { add(TasteRanking.Signal(it, 5.0)) }
+                known.filter { ratings[it.videoId] == LikeStatus.LIKE && favorites.none { liked -> liked.videoId == it.videoId } }.forEach { add(TasteRanking.Signal(it, 5.0)) }
+            }
+            val seeds = TasteRanking.seeds(taste, 6)
             suspend fun update(stations: List<Pair<Song, List<Song>>>) {
                 state.mixes = withContext(Dispatchers.Default) {
-                    buildMixFeed(rotation, archive, stations, day, week, ArtistFacts::genresFor)
+                    buildMixFeed(rotation, archive, stations, day, week, taste, favorites, ArtistFacts::genresFor)
                 }
             }
             if (state.mixes.rows.isEmpty()) update(seeds.map { it to emptyList() })
@@ -89,7 +117,7 @@ internal fun rememberPersonalHome(): PersonalHome {
                 async(Dispatchers.IO) {
                     val songs = try {
                         withTimeoutOrNull(9000L) {
-                            loadAutoplayTracks(known.take(60), seed, 24).getOrNull()?.filter(::eligible)
+                            loadAutoplayTracks(known, seed, 36).getOrNull()?.filter(::eligible)
                         }.orEmpty()
                     } catch (cancel: CancellationException) {
                         throw cancel
