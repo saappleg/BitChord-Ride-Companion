@@ -1,6 +1,8 @@
 package com.music.bitchord.data
 
 import com.music.bitchord.data.DebugLog as Log
+import com.music.bitchord.playback.TasteRanking
+import com.music.bitchord.playback.QueueBuilder
 import com.music.bitchord.data.model.ArtistPage
 import com.music.bitchord.data.model.ArtistRef
 import com.music.bitchord.data.model.HomeShelf
@@ -72,8 +74,6 @@ object TopPicks {
     private const val ARTIST_PREFIX = "artist:"
     private const val PICK_PREFIX = "pick:"
 
-    /** Below this, a filtered station would be over before it got going; keep it unfiltered. */
-    private const val MIN_FILTERED_QUEUE = 12
 
     /**
      * What this app knows about the listener's taste without asking YouTube:
@@ -259,71 +259,59 @@ object TopPicks {
     }
 
     /** The queue a card starts. Never called for [TopPickKind.LATEST_RELEASE], which opens a page. */
-    suspend fun queue(pick: TopPick): Result<List<Song>> {
+    suspend fun queue(
+        pick: TopPick,
+        local: List<TasteRanking.Signal> = emptyList(),
+        blocked: (Song) -> Boolean = { false },
+        genres: (String) -> List<String> = { emptyList() },
+    ): Result<List<Song>> {
         if (pick.kind == TopPickKind.MOOD) return moodQueue(pick)
         val target = pick.watch ?: return Result.failure(IllegalStateException("no queue behind ${pick.kind}"))
         if (pick.kind == TopPickKind.PERSONAL_STATION || pick.kind == TopPickKind.DISCOVERY_STATION) {
-            return freshStation(pick, target)
+            return freshStation(pick, target, local, blocked, genres)
         }
         return YtMusicRepository.watchQueue(target)
     }
 
-    /**
-     * A Made for You station that sounds different on every tap.
-     *
-     * My Supermix and Discover Mix are rebuilt by YouTube about once a day
-     * and come back in the same order every time they're asked for, so
-     * played as they are, the station opened on the same songs every time.
-     * Here the mix is the core — a random half of it — blended with the
-     * radios of a few tracks drawn at random from the listener's history, and
-     * the whole thing shuffled.
-     *
-     * A Discovery Station leaves out everything already in that history (and
-     * the seed artist, when it's built off an artist's Mix rather than
-     * Discover Mix), so what it adds stays new to the listener.
+    /** Rank each station's metadata instead of shuffling the whole response uniformly.
+     * Discovery never falls back to already-heard or explicitly rejected tracks.
      */
-    private suspend fun freshStation(pick: TopPick, target: WatchTarget): Result<List<Song>> = coroutineScope {
+    private suspend fun freshStation(
+        pick: TopPick, target: WatchTarget, local: List<TasteRanking.Signal>,
+        blocked: (Song) -> Boolean, genres: (String) -> List<String>
+    ): Result<List<Song>> = coroutineScope {
         val mixAsync = async { YtMusicRepository.watchQueue(target) }
-        val history = YtMusicRepository.recentHistory().getOrNull().orEmpty()
-        val seeds = history.take(SEED_POOL).shuffled().take(SEED_RADIOS)
+        val history = YtMusicRepository.recentHistory().getOrNull().orEmpty().filterNot(blocked)
+        val profile = local + history.mapIndexed { i, song -> TasteRanking.Signal(song, 2.0 / (1 + i / 8.0)) }
+        val seeds = TasteRanking.seeds(profile.filterNot { blocked(it.song) }, 4)
         val radios = seeds.map { seed ->
             async {
-                YtMusicRepository.watchQueue(WatchTarget(playlistId = "RDAMVM${seed.videoId}", videoId = seed.videoId))
-                    .getOrNull().orEmpty()
+                TasteRanking.Station(seed, YtMusicRepository.watchQueue(
+                    WatchTarget(playlistId = "RDAMVM${seed.videoId}", videoId = seed.videoId)
+                ).getOrNull().orEmpty())
             }
         }
         val mix = mixAsync.await().getOrElse { failure ->
             if (seeds.isEmpty()) return@coroutineScope Result.failure(failure)
             emptyList()
-        }
-        val around = radios.awaitAll().flatten()
-
+        }.filterNot(blocked)
         val discovery = pick.kind == TopPickKind.DISCOVERY_STATION
-        val heard = if (discovery) history.mapTo(HashSet()) { it.videoId } + pick.exclude else emptySet()
+        val heard = if (discovery) history + local.map { it.song } else emptyList()
         val seedArtist = pick.artistName?.takeIf { discovery }?.lowercase(Locale.ROOT)
-        fun keep(song: Song): Boolean =
-            song.videoId !in heard &&
-                (seedArtist == null || !song.artist.lowercase(Locale.ROOT).contains(seedArtist))
-        val core = mix.filter(::keep).shuffled().take(STATION_FROM_MIX)
-        val coreIds = core.mapTo(HashSet()) { it.videoId }
-        val extra = around.filter { keep(it) && it.videoId !in coreIds }
-            .distinctBy { it.videoId }
-            .shuffled()
-            .take(STATION_SIZE - core.size)
-        val station = (core + extra).shuffled()
-        Log.d(TAG, "station ${pick.kind}: mix=${mix.size} core=${core.size} radios=${seeds.size} extra=${extra.size}")
-        when {
-            station.size >= MIN_FILTERED_QUEUE -> Result.success(station)
-            mix.isNotEmpty() -> Result.success(mix.shuffled())
-            else -> Result.failure(IllegalStateException("${pick.kind} came back empty"))
-        }
+        fun reject(song: Song) = blocked(song) || (discovery && (
+            song.videoId in pick.exclude ||
+                (seedArtist != null && QueueBuilder.artistSet(song.artist).contains(seedArtist))
+        ))
+        // The curated mix remains the main source. Its own top results contribute strongest evidence;
+        // related radios add variety, not an unrelated random second playlist.
+        val coreAnchor = mix.firstOrNull { TasteRanking.eligible(it) }
+        val core = coreAnchor?.let { listOf(TasteRanking.Station(it, mix)) }.orEmpty()
+        val sources = core + radios.awaitAll()
+        val ranked = TasteRanking.rank(profile, sources, mix + sources.flatMap { it.tracks },
+            exclude = heard, blocked = ::reject, genres = genres, limit = 60, artistCap = 4)
+        if (ranked.isNotEmpty()) Result.success(ranked)
+        else Result.failure(IllegalStateException("${pick.kind} has no eligible tracks"))
     }
-
-    /** History tracks a station's extra radios are seeded from: the recent end of it. */
-    private const val SEED_POOL = 40
-    private const val SEED_RADIOS = 3
-    private const val STATION_FROM_MIX = 30
-    private const val STATION_SIZE = 60
 
     // ---- Cards --------------------------------------------------------------
 

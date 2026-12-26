@@ -1,5 +1,12 @@
 # Changelog
 
+## 1.12.3 — More relevant personalized music
+
+- Smart Shuffle prioritizes the current listening session and selected playlist, uses multiple distinct artist radios, avoids duplicate recordings, and respects exclusions, dislikes and recent skips.
+- Made For You mixes use recent listening, play counts, listening time and known favorites instead of uniformly random radio results. Discovery is weekly and excludes known recordings; artist and genre mixes use related candidates with artist spacing.
+- Personalized Top Picks stations no longer fall back to already-heard tracks when discovery results are scarce. Explicitly authored playlists and their queue order are unchanged.
+- Recommendations operate on track metadata; Car Jam and Remote Jam protocols are unchanged.
+
 ## 1.11.9 — Ride Companion search selection
 
 - Fixes passenger Play and Add to queue by indexing tracks and collections returned from BitChord search.
