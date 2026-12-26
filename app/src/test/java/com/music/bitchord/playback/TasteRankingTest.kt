@@ -63,6 +63,14 @@ class TasteRankingTest {
         assertEquals(listOf(fit), output)
     }
 
+    @Test fun recordingIndexPreservesDistinctArtistsAndRemixes() {
+        val original = track("original", "A", "Common title")
+        val index = TasteRanking.RecordingIndex(listOf(original))
+        assertTrue(index.contains(track("alternate", "A", "Common title (Official Video)")))
+        assertFalse(index.contains(track("unrelated", "B", "Common title")))
+        assertFalse(index.contains(track("remix", "A", "Common title (Remix)")))
+    }
+
     @Test fun highAffinitySeedsAreDistinctAndNotRandom() {
         val duplicate = track("more", "A")
         val ranked = TasteRanking.seeds(profile + TasteRanking.Signal(duplicate, 3.0), 3)

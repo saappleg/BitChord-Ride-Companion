@@ -19,9 +19,33 @@ object TasteRanking {
     fun eligible(song: Song): Boolean = !song.isPodcast && !song.isVideo &&
         song.videoId.isNotBlank() && song.title.isNotBlank() && artist(song).isNotBlank()
 
+    /** Exact ID or normalized title plus matching credit; index before comparing variants. */
+    class RecordingIndex(songs: Iterable<Song> = emptyList()) {
+        private val ids = mutableSetOf<String>()
+        private val titles = mutableMapOf<String, MutableList<Song>>()
+        init { songs.forEach(::add) }
+
+        fun contains(song: Song): Boolean {
+            if (song.videoId in ids) return true
+            val title = QueueBuilder.normalisedTitle(song.title)
+            return title.isNotEmpty() &&
+                titles[title].orEmpty().any { QueueBuilder.isSameRecording(it, song) }
+        }
+
+        fun add(song: Song) {
+            ids.add(song.videoId)
+            val title = QueueBuilder.normalisedTitle(song.title)
+            if (title.isNotEmpty()) titles.getOrPut(title) { mutableListOf() }.add(song)
+        }
+    }
+
     fun distinct(songs: Iterable<Song>): List<Song> {
+        val index = RecordingIndex()
         val result = mutableListOf<Song>()
-        for (song in songs) if (eligible(song) && result.none { QueueBuilder.isSameRecording(it, song) }) result += song
+        for (song in songs) if (eligible(song) && !index.contains(song)) {
+            index.add(song)
+            result += song
+        }
         return result
     }
 
@@ -65,8 +89,9 @@ object TasteRanking {
             }
         }
         val hasContextEvidence = independentSources.values.any { sources -> sources.any { it in contextArtists } }
+        val excluded = RecordingIndex(exclude)
         val scored = distinct(candidates.filterNot(blocked))
-            .filter { song -> exclude.none { QueueBuilder.isSameRecording(it, song) } }
+            .filterNot(excluded::contains)
             .mapNotNull { song ->
                 val key = artist(song)
                 val tags = cachedTags(song)

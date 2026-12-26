@@ -12,6 +12,8 @@ import com.music.bitchord.data.model.TopPick
 import com.music.bitchord.data.model.TopPickKind
 import com.music.bitchord.data.model.TopPickMood
 import com.music.bitchord.data.model.WatchTarget
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -307,8 +309,10 @@ object TopPicks {
         val coreAnchor = mix.firstOrNull { TasteRanking.eligible(it) }
         val core = coreAnchor?.let { listOf(TasteRanking.Station(it, mix)) }.orEmpty()
         val sources = core + radios.awaitAll()
-        val ranked = TasteRanking.rank(profile, sources, mix + sources.flatMap { it.tracks },
-            exclude = heard, blocked = ::reject, genres = genres, limit = 60, artistCap = 4)
+        val ranked = withContext(Dispatchers.Default) {
+            TasteRanking.rank(profile, sources, mix + sources.flatMap { it.tracks },
+                exclude = heard, blocked = ::reject, genres = genres, limit = 60, artistCap = 4)
+        }
         if (ranked.isNotEmpty()) Result.success(ranked)
         else Result.failure(IllegalStateException("${pick.kind} has no eligible tracks"))
     }
