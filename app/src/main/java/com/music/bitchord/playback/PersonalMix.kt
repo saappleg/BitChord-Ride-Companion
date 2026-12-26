@@ -31,9 +31,10 @@ internal object PersonalMix {
         val now = System.currentTimeMillis()
         return { song ->
             val skipped = feedback["song:" + song.videoId] as? Long
-            !TasteRanking.eligible(song) || song.excludedFromTaste() || filter.blocks(song) ||
+            val shouldBlock = !TasteRanking.eligible(song) || song.excludedFromTaste() || filter.blocks(song) ||
                 ratings[song.videoId] == LikeStatus.DISLIKE ||
                 (skipped != null && now - skipped in 0..172800000L && ratings[song.videoId] != LikeStatus.LIKE)
+            shouldBlock
         }
     }
 
