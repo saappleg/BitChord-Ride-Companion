@@ -2,6 +2,9 @@ package com.music.bitchord.ui.screens
 
 import com.music.bitchord.ui.components.trackArtSize
 import android.os.Build
+import androidx.compose.material.icons.rounded.Block
+import androidx.compose.ui.platform.LocalContext
+import com.music.bitchord.playback.ArtistBlocks
 import com.music.bitchord.R
 
 import androidx.compose.animation.AnimatedContent
@@ -640,6 +643,33 @@ fun DetailScreen(
                         bottomSpace = 22.dp,
                         playColor = appleArt?.keyColor?.let { Color(it) },
                     )
+                }
+            }
+
+            if (isArtist && page.browseId.isNotBlank()) {
+                item(key = "block-artist") {
+                    val context = LocalContext.current
+                    val blockState = remember(context) { ArtistBlocks.init(context); ArtistBlocks.state }
+                    val blocks by blockState.collectAsStateWithLifecycle()
+                    val blocked = page.browseId in blocks
+                    Box(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        androidx.compose.material3.TextButton(
+                            onClick = {
+                                ArtistBlocks.toggle(page.browseId, page.title)
+                                android.widget.Toast.makeText(
+                                    context,
+                                    if (blocked) "Unblocked ${page.title}" else "Blocked ${page.title}",
+                                    android.widget.Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                            colors = androidx.compose.material3.ButtonDefaults.textButtonColors(
+                                contentColor = if (blocked) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurface,
+                            ),
+                        ) {
+                            androidx.compose.material3.Icon(Icons.Rounded.Block, contentDescription = null)
+                            Text(if (blocked) "  Unblock artist" else "  Block artist")
+                        }
+                    }
                 }
             }
 

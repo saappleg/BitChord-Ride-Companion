@@ -1407,6 +1407,10 @@ class PlaybackService : MediaLibraryService() {
         }
 
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            if (mediaItem != null && ArtistBlocks.state.value.isNotEmpty() && ArtistBlocks.matches(mediaItem.toSong())) {
+                pruneBlockedArtists()
+                return
+            }
             invalidateQueueUndo()
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
@@ -1608,6 +1612,7 @@ class PlaybackService : MediaLibraryService() {
             // The player this fired on, which is by definition the one the
             // session is currently pointed at.
             val exoPlayer = player ?: return
+            if (reason == Player.TIMELINE_CHANGE_REASON_PLAYLIST_CHANGED) pruneBlockedArtists()
             checkQueueUndoValidity()
             syncKaraoke()
             // Whether or not it is playing: a held video buffers until this answers.
@@ -1756,8 +1761,33 @@ class PlaybackService : MediaLibraryService() {
         ?.mediaItem
         ?.mediaId
 
+    private var pruningArtists = false
+
+    private fun pruneBlockedArtists() {
+        if (pruningArtists || ArtistBlocks.state.value.isEmpty()) return
+        pruningArtists = true
+        try {
+            if (crossfade?.isTransitioning() == true &&
+                listOfNotNull(player, spare).any { it.currentMediaItem?.toSong()?.let(ArtistBlocks::matches) == true }
+            ) crossfade?.onSkipRequested()
+            val active = player ?: return
+            // Remove contiguous runs backwards to preserve indices and shuffle order.
+            var end = active.mediaItemCount
+            while (end > 0) {
+                var start = end
+                while (start > 0 && ArtistBlocks.matches(active.getMediaItemAt(start - 1).toSong())) start--
+                if (start < end) active.removeMediaItems(start, end)
+                end = start - 1
+            }
+        } finally {
+            pruningArtists = false
+        }
+    }
+
     override fun onCreate() {
         super.onCreate()
+        ArtistBlocks.init(this)
+        scope.launch { ArtistBlocks.state.collect { pruneBlockedArtists() } }
 
         if (com.music.bitchord.data.innertube.Innertube.cookie == null) {
             com.music.bitchord.data.innertube.Innertube.cookie = com.music.bitchord.auth.AuthStore(this).cookie
