@@ -554,7 +554,7 @@ object AppSettings {
     val showBestPart = MutableStateFlow(true)
 
     /** Show the output / Listen Together pill under the player's transport. */
-    val showListenTogetherButton = MutableStateFlow(false)
+    val showListenTogetherButton = MutableStateFlow(true)
 
     /** Keep the screen awake while the Now Playing sheet is open. */
     val keepScreenOn = MutableStateFlow(false)
@@ -1346,7 +1346,7 @@ object AppSettings {
         repeatMode.value = prefs.getInt(KEY_REPEAT_MODE, Player.REPEAT_MODE_OFF)
         showNerdStats.value = prefs.getBoolean(KEY_NERD_STATS, false)
         showBestPart.value = prefs.getBoolean(KEY_BEST_PART, true)
-        showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, false)
+        showListenTogetherButton.value = prefs.getBoolean(KEY_LISTEN_TOGETHER_BUTTON, true)
         keepScreenOn.value = prefs.getBoolean(KEY_KEEP_SCREEN_ON, false)
         lockScreenPlayer.value = prefs.getBoolean(KEY_LOCK_SCREEN_PLAYER, false)
         lockScreenWhenPaused.value = prefs.getBoolean(KEY_LOCK_SCREEN_WHEN_PAUSED, false)

@@ -26,7 +26,7 @@ the relay room expires. No native party token, private library, account,
 raw catalog responses, external artwork URLs or audio bytes are sent to the
 browser. Search is the existing anonymous song metadata lookup; guest
 commands are strictly limited to search, browse-free song requests,
-category/state refresh. Do not forward the link to someone you do not trust.
+category/state refresh, avatar selection and advisory votes on confirmed upcoming guest requests. Do not forward the link to someone you do not trust.
 
 The QR uses the relay's existing rider page with `?mode=jam`. The legacy
 page can search and queue; on that page buttons for unsupported transport
@@ -44,3 +44,20 @@ request replay, queue-echo acknowledgment, refusal of unconfirmed duplicate
 requests, and revocation when the native host leaves. Android full-build and
 physical-device testing, and deployment of the updated guest page, are
 separate release gates.
+
+## Using Jam on a ride
+
+Tap Jam on Now Playing (enable the Listen Together button in settings if previously hidden).
+Give each passenger a separate invitation. Browser guests can choose an animal
+avatar without uploading a photo. Each invite gets one reversible vote per
+upcoming passenger request. Votes never change playback or queue order.
+The driver can move a song to the front using Play next.
+
+Picks alternate among active guests, using other search matches by an artist
+they requested. Within each guest's picks, artists from higher-voted requests
+come first. There may be no picks until matching songs are available.
+The page receives only passenger requests, suggestions, and now playing,
+never the rest of the driver's queue or another rider's search text.
+
+At drop-off, end all guest invites before inviting new riders. This forgets
+avatars, suggestions and votes. Already queued tracks remain in the player.

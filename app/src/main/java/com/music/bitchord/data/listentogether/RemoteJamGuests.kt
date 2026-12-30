@@ -51,7 +51,7 @@ internal class RemoteJamGuestController(
 ) {
     enum class Status { CONNECTING, READY, CLOSED }
     data class Guest(val id: String, val status: Status, val invite: String? = null, val requests: Int = 0,
-        val confirmedIds: Set<String> = emptySet())
+        val confirmedIds: Set<String> = emptySet(), val avatar: String = "🐱", val votes: Set<String> = emptySet())
     private data class PartyIdentity(val code: String, val memberId: String, val server: String)
     private class Room(
         val id: String,
@@ -73,6 +73,9 @@ internal class RemoteJamGuestController(
         var error = ""
         var lastSearchMs = 0L
         var lastPayload = ""
+        var avatar = ""
+        val votes = mutableSetOf<String>()
+        val picks = linkedMapOf<String, List<PartyTrack>>()
         var requests = 0
         var results = emptyMap<String, PartyTrack>()
         val confirmed = mutableListOf<PartyTrack>()
@@ -138,6 +141,7 @@ internal class RemoteJamGuestController(
                 identity,
                 System.currentTimeMillis() / 1000 + RemoteGuestProtocol.LifeSeconds,
             )
+            room.avatar = rideAvatars.first { icon -> rooms.values.none { it.avatar == icon } }
             rooms[room.id] = room
             refresh()
             room.expiryJob = scope.launch {
@@ -154,7 +158,7 @@ internal class RemoteJamGuestController(
     private fun refresh() {
         _guests.value = rooms.values.map {
             Guest(it.id, it.status, if (it.status == Status.READY)
-                RemoteGuestProtocol.guestLink(it.id, it.key, relayOrigin) else null, it.requests, it.confirmed.map { track -> track.videoId }.toSet())
+                RemoteGuestProtocol.guestLink(it.id, it.key, relayOrigin) else null, it.requests, it.confirmed.map { track -> track.videoId }.toSet(), it.avatar, it.votes.toSet())
         }
     }
 
@@ -213,11 +217,14 @@ internal class RemoteJamGuestController(
         room.key.fill(0)
         room.results = emptyMap()
         room.confirmed.clear()
+        room.votes.clear()
+        room.picks.clear()
         room.acks.clear()
         room.inflight.clear()
         room.socket?.cancel()
         room.socket = null
         refresh()
+        rooms.values.toList().forEach { publish(it) }
         // Closing the socket fails closed even when revocation HTTP is offline.
         val revoke = Request.Builder()
             .url("$relayOrigin/revoke/${room.id}")
@@ -242,11 +249,54 @@ internal class RemoteJamGuestController(
         send(room, result)
     }
 
+    private fun sharedRequests(state: ListenTogether.State): List<PartyTrack> {
+        val allowed = rooms.values.flatMap { it.confirmed }.associateBy { it.videoId }
+        return upcoming(state).mapNotNull { allowed[it.videoId] }.distinctBy { it.videoId }.take(25)
+    }
+
+    private fun suggestions(state: ListenTogether.State): List<PartyTrack> {
+        val excluded = state.queue.items.map { it.videoId }.toMutableSet()
+        state.playback.track?.let { excluded.add(it.videoId) }
+        rooms.values.forEach { guest -> guest.confirmed.forEach { excluded.add(it.videoId) } }
+        return ridePicks(rooms.values.map { guest ->
+            guest.picks.entries.sortedByDescending { entry ->
+                rooms.values.count { entry.key in it.votes }
+            }.flatMap { it.value }
+        }, excluded)
+    }
+
+    private fun broadcast() {
+        refresh()
+        rooms.values.toList().forEach { publish(it) }
+    }
+
     private fun publish(room: Room, state: ListenTogether.State = nativeState.value, force: Boolean = false) {
         // Only party-shared metadata; never the driver's music library, account,
         // artwork URL, token, raw catalog response, or playback source.
         val payload = buildJsonObject {
             put("mode", "jam")
+            put("rideAvatar", room.avatar)
+            put("rideQueue", buildJsonArray {
+                sharedRequests(state).forEach { song ->
+                    add(buildJsonObject {
+                        put("id", song.videoId)
+                        put("title", song.title.take(100))
+                        put("artist", song.artist.take(80))
+                        put("avatar", rooms.values.firstOrNull { g -> g.confirmed.any { it.videoId == song.videoId } }?.avatar.orEmpty())
+                        put("votes", rooms.values.count { song.videoId in it.votes })
+                        put("mine", song.videoId in room.votes)
+                    })
+                }
+            })
+            put("ridePicks", buildJsonArray {
+                suggestions(state).forEach { song ->
+                    add(buildJsonObject {
+                        put("id", song.videoId)
+                        put("title", song.title.take(100))
+                        put("artist", song.artist.take(80))
+                    })
+                }
+            })
             put("sharedSearch", false)
             put("language", "en")
             put("connection", "connected")
@@ -309,7 +359,7 @@ internal class RemoteJamGuestController(
         }
         room.inflight += command.id
         if (!RemoteGuestProtocol.permitted(command)) {
-            ack(room, command.id, false, "Guests can search and add songs only. The host controls playback.")
+            ack(room, command.id, false, "Guests can request and vote. The host controls playback.")
             return
         }
         when (command.action) {
@@ -318,6 +368,25 @@ internal class RemoteJamGuestController(
                 publish(room, force = true)
             }
             "search" -> search(room, command)
+            "avatar" -> {
+                val icon = rideAvatars.getOrNull(command.itemId.toIntOrNull() ?: -1)
+                if (icon == null || rooms.values.any { it !== room && it.avatar == icon }) {
+                    ack(room, command.id, false, "Choose another avatar.")
+                } else {
+                    room.avatar = icon
+                    ack(room, command.id, true, "Avatar updated.")
+                    broadcast()
+                }
+            }
+            "vote", "unvote" -> {
+                if (sharedRequests(nativeState.value).none { it.videoId == command.itemId }) {
+                    ack(room, command.id, false, "This request is no longer up next.")
+                } else {
+                    if (command.action == "vote") room.votes.add(command.itemId) else room.votes.remove(command.itemId)
+                    ack(room, command.id, true, "Vote updated.")
+                    broadcast()
+                }
+            }
             "queue" -> queue(room, command)
         }
     }
@@ -369,8 +438,12 @@ internal class RemoteJamGuestController(
         state.queue.items.drop(jamStartIndex(state.queue, state.playback))
 
     private fun queue(room: Room, command: RemoteGuestProtocol.Command) {
-        val track = room.results[command.itemId]
         val state = nativeState.value
+        val track = room.results[command.itemId] ?: suggestions(state).firstOrNull { it.videoId == command.itemId }
+        val alternatives = room.results.values.filter {
+            track != null && track.artist.isNotBlank() && it.artist.equals(track.artist, true) &&
+                it.videoId != track.videoId
+        }.take(6)
         if (track == null || !RemoteGuestProtocol.publicTrackId(track.videoId)) {
             ack(room, command.id, false, "Choose a song from your current results.")
             return
@@ -408,9 +481,9 @@ internal class RemoteJamGuestController(
                     echoed = true
                     room.requests++
                     room.confirmed += track
+                    if (alternatives.isNotEmpty()) room.picks[track.videoId] = alternatives
                     ack(room, command.id, true, "Added to the shared queue.")
-                    refresh()
-                    publish(room)
+                    broadcast()
                 } else {
                     ack(room, command.id, false, "No queue confirmation yet. Ask the host before retrying.")
                 }
@@ -442,7 +515,7 @@ internal object RemoteJamGuests {
                         is SearchResult.TopTrack -> it.song
                         is SearchResult.Browse -> null
                     }
-                }?.map { it.toPartyTrack(0L) }
+                }?.filterNot { com.music.bitchord.playback.ArtistBlocks.matches(it) }?.map { it.toPartyTrack(0L) }
         },
         appendToNativeQueue = { track -> ListenTogether.queueAdd(listOf(track), playNext = false) },
     )

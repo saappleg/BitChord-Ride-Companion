@@ -146,6 +146,7 @@ fun ListenTogetherScreen(
     modifier: Modifier = Modifier,
 ) {
     val context = LocalContext.current
+    LaunchedEffect(context) { com.music.bitchord.playback.ArtistBlocks.init(context) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
 
@@ -1188,7 +1189,8 @@ private fun JamQueue(state: ListenTogether.State) {
                         style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
                     val guest = guests.indexOfFirst { song.videoId in it.confirmedIds }
                     if (guest >= 0 && state.you?.isHost == true) {
-                        Text(stringResource(R.string.jam_requested, guest + 1),
+                        val votes = guests.count { song.videoId in it.votes }
+                        Text(guests[guest].avatar + "  " + stringResource(R.string.jam_requested, guest + 1) + "  ♥ " + votes,
                             style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
                     }
                 }

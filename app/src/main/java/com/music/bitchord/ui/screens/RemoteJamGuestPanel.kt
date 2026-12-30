@@ -74,7 +74,7 @@ internal fun RemoteJamGuestPanel(state: ListenTogether.State) {
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Text(stringResource(R.string.remote_jam_guest_number, index + 1, guest.requests),
+                    Text(guest.avatar + "  " + stringResource(R.string.remote_jam_guest_number, index + 1, guest.requests),
                         style = MaterialTheme.typography.titleSmall)
                     val link = guest.invite
                     TextButton(onClick = { visible = if (visible == guest.id) null else guest.id }) {

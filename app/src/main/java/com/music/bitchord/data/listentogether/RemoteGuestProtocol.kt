@@ -80,7 +80,7 @@ internal object RemoteGuestProtocol {
         )
     }
 
-    fun permitted(command: Command) = command.action in setOf("state", "search", "queue", "category")
+    fun permitted(command: Command) = command.action in setOf("state", "search", "queue", "category", "avatar", "vote", "unvote")
     fun publicTrackId(id: String) = id.matches(trackIdPattern)
 
     fun ack(id: String, ok: Boolean, message: String) = buildJsonObject {

@@ -35,7 +35,7 @@ class RemoteGuestProtocolTest {
     }
 
     @Test fun browserCannotDriveTransportOrBrowsePrivateLibrary() {
-        listOf("state", "search", "queue", "category").forEach {
+        listOf("state", "search", "queue", "category", "avatar", "vote", "unvote").forEach {
             assertTrue(RemoteGuestProtocol.permitted(RemoteGuestProtocol.parseCommand(command(it))!!))
         }
         listOf("play", "toggle", "previous", "next", "pause", "seek", "volume", "setTrack",
