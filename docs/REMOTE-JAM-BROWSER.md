@@ -1,11 +1,11 @@
 # Remote Jam browser guests
 
-The host starts an ordinary BitChord **Listen Together** party first. Native
+Tap **Start a Car Jam** in Listen Together to create a party, request host-only controls and open the first browser invite when connected. The standard Create and Join options remain available for synchronized listening. The host can hide individual invites, inspect confirmed requests from active guest slots, move a song to the next position or remove a unique track from Up next. Native
 participants keep the existing playback synchronization and source entitlement
 rules. Browser guests can request songs from an active host, but are not
 native listening members and do not receive audio.
 
-From the native party screen, choose **New guest invite** under Remote Jam.
+For another passenger, choose **New guest invite** under Remote Jam.
 Once the encrypted relay room is connected, scan or share the QR/link. A
 browser guest needs neither BitChord nor a music-provider account; artwork
 falls back to placeholders in this version. Enter a song or artist name,

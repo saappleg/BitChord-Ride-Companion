@@ -1,0 +1,14 @@
+<resources>
+    <string name="jam_start">Start a Car Jam</string>
+    <string name="jam_explain">Passengers scan a QR code to search and add songs from their browser. Music plays through your device. Create a separate invite for each passenger.</string>
+    <string name="jam_failed">Could not start the Jam. Try again.</string>
+    <string name="jam_retry">Still connecting. Once connected, tap New guest invite to share a QR code.</string>
+    <string name="jam_up_next">Up next · %1$d</string>
+    <string name="jam_empty">Songs added to the shared queue will appear here.</string>
+    <string name="jam_requested">Requested by guest %1$d</string>
+    <string name="jam_next">Play next</string>
+    <string name="jam_more">Show more</string>
+    <string name="jam_less">Show fewer</string>
+    <string name="jam_hide">Hide invite</string>
+    <string name="jam_show">Show invite</string>
+</resources>

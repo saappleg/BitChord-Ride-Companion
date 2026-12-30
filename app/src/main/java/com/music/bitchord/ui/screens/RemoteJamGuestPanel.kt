@@ -11,6 +11,9 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -64,6 +67,7 @@ internal fun RemoteJamGuestPanel(state: ListenTogether.State) {
                     }
                 }
             }
+            var visible by remember(guests.lastOrNull()?.id) { mutableStateOf(guests.lastOrNull()?.id) }
             guests.forEachIndexed { index, guest ->
                 Column(
                     Modifier.fillMaxWidth().padding(top = 8.dp),
@@ -73,7 +77,10 @@ internal fun RemoteJamGuestPanel(state: ListenTogether.State) {
                     Text(stringResource(R.string.remote_jam_guest_number, index + 1, guest.requests),
                         style = MaterialTheme.typography.titleSmall)
                     val link = guest.invite
-                    if (link != null) {
+                    TextButton(onClick = { visible = if (visible == guest.id) null else guest.id }) {
+                        Text(stringResource(if (visible == guest.id) R.string.jam_hide else R.string.jam_show))
+                    }
+                    if (visible == guest.id && link != null) {
                         QrCode(content = link, size = 200.dp)
                         TextButton(onClick = {
                             val intent = Intent(Intent.ACTION_SEND).apply {
@@ -82,7 +89,7 @@ internal fun RemoteJamGuestPanel(state: ListenTogether.State) {
                             }
                             context.startActivity(Intent.createChooser(intent, shareTitle))
                         }) { Text(shareTitle) }
-                    } else {
+                    } else if (visible == guest.id) {
                         Text(stringResource(R.string.remote_jam_connecting),
                             style = MaterialTheme.typography.bodySmall)
                     }

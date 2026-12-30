@@ -50,7 +50,8 @@ internal class RemoteJamGuestController(
     private val confirmationTimeoutMs: Long = 7_000,
 ) {
     enum class Status { CONNECTING, READY, CLOSED }
-    data class Guest(val id: String, val status: Status, val invite: String? = null, val requests: Int = 0)
+    data class Guest(val id: String, val status: Status, val invite: String? = null, val requests: Int = 0,
+        val confirmedIds: Set<String> = emptySet())
     private data class PartyIdentity(val code: String, val memberId: String, val server: String)
     private class Room(
         val id: String,
@@ -153,7 +154,7 @@ internal class RemoteJamGuestController(
     private fun refresh() {
         _guests.value = rooms.values.map {
             Guest(it.id, it.status, if (it.status == Status.READY)
-                RemoteGuestProtocol.guestLink(it.id, it.key, relayOrigin) else null, it.requests)
+                RemoteGuestProtocol.guestLink(it.id, it.key, relayOrigin) else null, it.requests, it.confirmed.map { track -> track.videoId }.toSet())
         }
     }
 
@@ -365,7 +366,7 @@ internal class RemoteJamGuestController(
     }
 
     private fun upcoming(state: ListenTogether.State) =
-        state.queue.items.drop((state.queue.index + 1).coerceAtLeast(0))
+        state.queue.items.drop(jamStartIndex(state.queue, state.playback))
 
     private fun queue(room: Room, command: RemoteGuestProtocol.Command) {
         val track = room.results[command.itemId]
@@ -450,4 +451,15 @@ internal object RemoteJamGuests {
     fun start() = controller.start()
     fun stop(id: String) = controller.stop(id)
     fun stopAll() = controller.stopAll()
+}
+
+/** Position updates can arrive without a new queue snapshot. */
+internal fun jamStartIndex(queue: PartyQueue, playback: PartyPlayback): Int {
+    val playing = partyQueueIndexOf(queue, playback, playback.track?.videoId)
+    val index = when {
+        playing >= 0 -> playing
+        playback.queueSeq == queue.seq && playback.queueIndex in queue.items.indices -> playback.queueIndex
+        else -> queue.index
+    }
+    return index.coerceIn(-1, queue.items.lastIndex) + 1
 }

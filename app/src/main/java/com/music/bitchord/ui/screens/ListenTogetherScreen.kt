@@ -95,6 +95,10 @@ import com.music.bitchord.data.listentogether.ServerConnectionState
 import com.music.bitchord.data.listentogether.ServerUrlError
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withTimeoutOrNull
+import com.music.bitchord.data.listentogether.RemoteJamGuests
+import com.music.bitchord.data.listentogether.jamStartIndex
 
 internal fun ServerUrlError.toMessageRes(): Int = when (this) {
     ServerUrlError.Whitespace -> R.string.listen_together_err_whitespace
@@ -482,6 +486,43 @@ fun ListenTogetherScreen(
         }
 
         if (!state.inParty) {
+            if (signedIn) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = GROUP_INSET, vertical = 12.dp)) {
+                    androidx.compose.material3.Button(
+                        modifier = Modifier.fillMaxWidth(),
+                        enabled = ListenTogether.hasServer && !busy,
+                        onClick = {
+                            busy = true
+                            failure = null
+                            scope.launch {
+                                try {
+                                    val result = ListenTogether.createParty(nickname, maxMembers)
+                                    val code = result.getOrNull()
+                                    if (code == null) {
+                                        failure = result.exceptionOrNull()?.message ?: context.getString(R.string.jam_failed)
+                                        return@launch
+                                    }
+                                    val live = withTimeoutOrNull(15000L) {
+                                        ListenTogether.state.first {
+                                            it.code != code || it.connection == ListenTogether.Connection.LIVE
+                                        }
+                                    }
+                                    if (live == null) {
+                                        failure = context.getString(R.string.jam_retry)
+                                    } else if (live.code == code && live.you?.isHost == true) {
+                                        ListenTogether.setHostOnlyControl(true)
+                                        if (RemoteJamGuests.guests.value.isEmpty()) RemoteJamGuests.start()
+                                    }
+                                } finally {
+                                    busy = false
+                                }
+                            }
+                        },
+                    ) { Text(stringResource(R.string.jam_start)) }
+                    Text(stringResource(R.string.jam_explain), style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.padding(8.dp))
+                }
+            }
             PartyLanding(
                 avatarUrl = ListenTogether.myAvatarUrl(),
                 enabled = signedIn && ListenTogether.hasServer && !busy,
@@ -510,7 +551,6 @@ fun ListenTogetherScreen(
             // a thing to look back over while a party is running; on the page
             // that offers to start one it is a list of somebody else's evening,
             // under a button that has not been pressed yet.
-            RemoteJamGuestPanel(state)
             PartyActivityList(activity)
         }
 
@@ -834,6 +874,9 @@ private fun InAParty(
     onSetHostOnlyControl: (Boolean) -> Unit,
     onKick: (String) -> Unit,
 ) {
+    NowPlayingInTheParty(state)
+    RemoteJamGuestPanel(state)
+    JamQueue(state)
     SettingsGroup(
         header = stringResource(R.string.listen_together_code),
         footer = stringResource(R.string.listen_together_code_footer),
@@ -864,7 +907,6 @@ private fun InAParty(
         )
     }
 
-    NowPlayingInTheParty(state)
 
     SettingsGroup(
         header = stringResource(
@@ -1119,4 +1161,52 @@ private fun elapsed(ms: Long): String {
     val minutes = total / 60
     val seconds = total % 60
     return "%d:%02d".format(minutes, seconds)
+}
+
+@Composable
+private fun JamQueue(state: ListenTogether.State) {
+    val items = state.queue.items
+    val start = jamStartIndex(state.queue, state.playback)
+    val count = items.size - start
+    var limit by remember(state.code) { mutableIntStateOf(4) }
+    val edit = state.you?.isHost == true && state.connection == ListenTogether.Connection.LIVE
+    val guests by RemoteJamGuests.guests.collectAsStateWithLifecycle()
+    val frequencies = remember(items) { items.groupingBy { it.videoId }.eachCount() }
+    SettingsGroup(header = stringResource(R.string.jam_up_next, count)) {
+        if (count == 0) Text(stringResource(R.string.jam_empty), modifier = Modifier.padding(16.dp))
+        for (index in start until minOf(items.size, start + limit)) {
+            val song = items[index]
+            if (index > start) RowDivider()
+            Row(Modifier.fillMaxWidth().padding(horizontal = ROW_INSET, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically) {
+                Text((index - start + 1).toString(), color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.width(28.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(song.title.ifBlank { song.videoId }, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.titleSmall)
+                    Text(song.artist, maxLines = 1, overflow = TextOverflow.Ellipsis,
+                        style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                    val guest = guests.indexOfFirst { song.videoId in it.confirmedIds }
+                    if (guest >= 0 && state.you?.isHost == true) {
+                        Text(stringResource(R.string.jam_requested, guest + 1),
+                            style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.primary)
+                    }
+                }
+                if (edit && index > start) {
+                    TextButton(onClick = { ListenTogether.queueMove(index, start, song.videoId) }) {
+                        Text(stringResource(R.string.jam_next))
+                    }
+                }
+                // The removal protocol takes an ID only. Never guess which duplicate to remove.
+                if (edit && frequencies[song.videoId] == 1) {
+                    TextButton(onClick = { ListenTogether.queueRemove(song.videoId) }) {
+                        Text(stringResource(R.string.listen_together_remove))
+                    }
+                }
+            }
+        }
+        if (count > 4) TextButton(onClick = { limit = if (limit >= count) 4 else limit + 10 }) {
+            Text(stringResource(if (limit >= count) R.string.jam_less else R.string.jam_more))
+        }
+    }
 }
